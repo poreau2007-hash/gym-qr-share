@@ -1,0 +1,134 @@
+# Badge salle de sport — partage sans serveur
+
+Application web (PWA, installable sur Android et iPhone) pour partager le QR
+code fixe de ton abonnement de salle avec ton père et des amis, avec un
+verrou de 3h après chaque utilisation.
+
+## Comment ça marche (sans serveur)
+
+- **Hébergement** : fichiers statiques sur GitHub Pages (gratuit).
+- **Notifications** : [ntfy.sh](https://ntfy.sh), un service gratuit de
+  notifications push par sujet ("topic"), sans compte. L'app publie des
+  messages HTTP directement depuis le navigateur.
+- **"Libre dans 3h" programmé à l'avance** : quand quelqu'un utilise le
+  badge, l'app envoie *immédiatement* une notification "X utilise le
+  badge", et publie *en même temps* un deuxième message sur ntfy.sh avec un
+  délai de 3h (fonctionnalité native de ntfy : `Delay: 3h`). C'est le
+  serveur de ntfy.sh qui garde ce message en attente et l'envoie plus tard
+  — l'application n'a pas besoin de rester ouverte.
+- **Qui est "libre" / "pris"** : chaque appareil qui a l'app ouverte
+  interroge l'historique du topic ntfy pour savoir si quelqu'un a un verrou
+  actif (comparaison d'horodatages), donc même sans la notification
+  programmée, l'état affiché est toujours correct.
+- **Le QR code n'est jamais dans le dépôt GitHub.** Il est stocké :
+  - sur ton téléphone uniquement, dans le stockage local du navigateur
+    (`localStorage`), pour ton usage normal ;
+  - dans la partie du lien de partage **après le `#`** (le "fragment"
+    d'URL), qui n'est **jamais envoyée à aucun serveur** (ni GitHub Pages,
+    ni ntfy.sh) — elle reste uniquement dans le navigateur du destinataire.
+
+## Ce que tu dois faire toi-même
+
+### 1. Créer le dépôt GitHub et activer les Pages
+
+Je n'ai pas accès à ton compte GitHub depuis cette session. Deux options :
+
+**Option A — tu me connectes GitHub** (le plus simple) : va dans les
+réglages de Claude (claude.ai → Settings → Connectors / Intégrations) et
+connecte ton compte GitHub, puis dis-moi de continuer. Je créerai le dépôt
+(public — requis pour les Pages gratuites) et j'activerai GitHub Pages
+automatiquement.
+
+**Option B — tu le fais toi-même** : je t'ai préparé tous les fichiers.
+Pour les mettre en ligne :
+
+```bash
+cd gym-qr-share
+git init   # si pas déjà fait
+git add .
+git commit -m "Badge salle de sport"
+git branch -M main
+git remote add origin https://github.com/<ton-compte>/<nom-du-depot>.git
+git push -u origin main
+```
+
+Puis, sur GitHub : **Settings → Pages → Source : Deploy from a branch →
+Branch : `main` / `(root)`**. Ton site sera en ligne à l'adresse
+`https://<ton-compte>.github.io/<nom-du-depot>/` après 1-2 minutes.
+
+### 2. Installer l'app ntfy (toi, ton père, tes amis)
+
+Pour recevoir les notifications même quand l'appli n'est pas ouverte :
+
+1. Installe l'app gratuite **ntfy** :
+   [Android (Play Store)](https://play.google.com/store/apps/details?id=io.heckel.ntfy)
+   ou [iPhone (App Store)](https://apps.apple.com/app/ntfy/id1625396347).
+2. Ouvre l'application web (lien ci-dessous), fais le réglage initial, puis
+   va dans **⚙️ Réglages** : tu y trouveras le **nom du canal** (une longue
+   chaîne aléatoire du type `salle-badge-xxxxxxxx...`).
+3. Dans l'app ntfy, appuie sur **+** et colle ce nom de canal pour t'y
+   abonner.
+4. Donne ce même nom de canal à ton père / tes amis pour qu'ils fassent
+   pareil dans l'app ntfy — ils recevront alors, eux aussi, les
+   notifications "X utilise le badge" et "C'est libre".
+
+Ce n'est pas obligatoire : l'application fonctionne même sans l'app ntfy
+installée (l'état "libre / occupé" s'affiche toujours dans la page), mais
+sans elle, personne ne reçoit de notification en arrière-plan.
+
+### 3. Installer l'application sur l'écran d'accueil
+
+- **Android (Chrome)** : ouvre le lien, menu ⋮ → "Ajouter à l'écran
+  d'accueil" (ou bannière automatique qui propose "Installer").
+- **iPhone (Safari)** : ouvre le lien, bouton Partager (le carré avec une
+  flèche) → "Sur l'écran d'accueil".
+
+## Premier réglage (sur ton téléphone, en tant que propriétaire)
+
+1. Ouvre l'app. Elle te demande une **capture d'écran de ton QR code**
+   d'abonnement (depuis ta galerie) — choisis-la.
+2. Indique ton **prénom** (affiché dans les notifications).
+3. C'est prêt : le bouton **"Utiliser le QR"** apparaît.
+
+## Utilisation au quotidien
+
+- **Utiliser le QR** : affiche ton code, prévient les autres (avec ton
+  prénom et l'heure de libération), et programme la notification "C'est
+  libre" pour 3h plus tard.
+- **Compte à rebours** : affiché en direct tant que le badge est "pris"
+  par toi.
+- **Déjà pris** : si quelqu'un d'autre l'utilise, un bandeau orange/rouge
+  l'indique avec son prénom et l'heure de libération ; le bouton est
+  désactivé.
+- **Annuler** : en cas d'erreur (clic accidentel), annule immédiatement —
+  cela republie "libre" et tente d'annuler la notification programmée.
+  (Il est possible que la notification "C'est libre" programmée arrive
+  quand même 3h après par sécurité technique de ntfy — ce n'est pas gênant
+  puisque l'état affiché dans l'app redevient correct tout de suite.)
+- **Partager** (dans ⚙️ Réglages) : génère un lien contenant ton QR code
+  (après le `#`, jamais transmis à un serveur) et le canal de
+  notifications. Envoyable par WhatsApp en un clic, ou copiable. La
+  personne qui l'ouvre n'a rien à installer : elle entre son prénom et
+  appuie sur le bouton pour afficher le code — et toi (et les autres
+  abonnés au canal ntfy) recevez la notification à ce moment-là.
+
+## Limites à connaître
+
+- **Pas de verrou "atomique"** : sans serveur, si deux personnes appuient
+  à la même seconde, il peut (rarement) y avoir un conflit. L'app
+  revérifie l'état juste avant de publier pour limiter le risque, mais
+  reste un outil de confiance entre proches, pas un vrai système de
+  réservation.
+- **Quota gratuit de ntfy.sh** : 250 messages par jour et par adresse IP,
+  largement suffisant pour cet usage (quelques messages par utilisation).
+- **Régénérer le canal** (dans Réglages) invalide les anciens liens de
+  partage envoyés par WhatsApp — à faire uniquement si besoin (canal
+  compromis, par exemple).
+
+## Fichiers du projet
+
+- `index.html`, `style.css`, `app.js` — l'application.
+- `ntfy.js` — la petite couche d'appel à l'API ntfy.sh (publication,
+  programmation différée, annulation, lecture d'état).
+- `manifest.webmanifest`, `sw.js`, `icons/` — rendent l'app installable
+  (PWA).

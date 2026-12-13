@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Badge salle de sport</title>
+<meta name="description" content="Partage le badge d'accès à la salle de sport, sans serveur." />
+<meta name="theme-color" content="#0f7a5a" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Badge salle" />
+<link rel="icon" href="icons/icon-192.png" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <h1>🏋️ Badge salle</h1>
+    <button id="btnSettings" class="icon-btn" title="Réglages" aria-label="Réglages">⚙️</button>
+  </header>
+
+  <main id="main">
+
+    <!-- Bandeau d'état -->
+    <section id="statusBanner" class="status status--loading">
+      <div class="status__text">Vérification du statut…</div>
+    </section>
+
+    <!-- Mode invité : demande du prénom avant toute action -->
+    <section id="guestNameSection" class="card hidden">
+      <label for="guestName">Ton prénom (affiché dans la notification)</label>
+      <input id="guestName" type="text" placeholder="Ex. Julien" autocomplete="given-name" maxlength="30" />
+    </section>
+
+    <!-- Configuration initiale (propriétaire uniquement, avant tout enregistrement) -->
+    <section id="ownerSetup" class="card hidden">
+      <h2>Premier réglage</h2>
+      <p>Importe une capture d'écran de ton QR code d'abonnement. Elle restera uniquement sur cet appareil (jamais envoyée nulle part, jamais sur GitHub).</p>
+      <label class="file-input">
+        📷 Choisir la capture d'écran
+        <input id="qrFileInput" type="file" accept="image/*" />
+      </label>
+      <div class="field">
+        <label for="ownerName">Ton prénom (affiché dans les notifications)</label>
+        <input id="ownerName" type="text" placeholder="Ex. Moi" maxlength="30" />
+      </div>
+    </section>
+
+    <!-- Panneau principal -->
+    <section id="mainPanel" class="card hidden">
+      <div id="qrWrap" class="qr-wrap hidden">
+        <img id="qrImage" alt="QR code de l'abonnement" />
+      </div>
+
+      <div id="countdownWrap" class="countdown hidden">
+        <div class="countdown__label">Libre dans</div>
+        <div id="countdownValue" class="countdown__value">--:--:--</div>
+      </div>
+
+      <button id="btnUse" class="btn btn--primary">Utiliser le QR</button>
+      <button id="btnCancel" class="btn btn--danger hidden">Annuler</button>
+
+      <p id="hint" class="hint"></p>
+    </section>
+
+  </main>
+
+  <!-- Panneau réglages (propriétaire) -->
+  <div id="settingsOverlay" class="overlay hidden">
+    <div class="overlay__panel">
+      <div class="overlay__header">
+        <h2>Réglages</h2>
+        <button id="btnCloseSettings" class="icon-btn" aria-label="Fermer">✕</button>
+      </div>
+
+      <div class="field">
+        <label>Photo du QR code</label>
+        <img id="settingsPreview" class="settings-preview" alt="Aperçu du QR" />
+        <label class="file-input file-input--small">
+          Changer la photo
+          <input id="qrFileInputSettings" type="file" accept="image/*" />
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="ownerNameSettings">Ton prénom</label>
+        <input id="ownerNameSettings" type="text" maxlength="30" />
+      </div>
+
+      <div class="field">
+        <label>Canal de notification (ntfy.sh)</label>
+        <div class="row">
+          <code id="topicValue" class="topic-code"></code>
+          <button id="btnCopyTopic" class="btn btn--small">Copier</button>
+        </div>
+        <button id="btnRegenTopic" class="btn btn--small btn--ghost">Régénérer le canal</button>
+        <p class="muted">Installe l'app gratuite <strong>ntfy</strong> (Android / iPhone), puis abonne-toi à ce canal pour recevoir les notifications même quand l'appli n'est pas ouverte. Ton père et tes amis devraient faire pareil.</p>
+      </div>
+
+      <div class="field">
+        <label>Partager l'accès</label>
+        <button id="btnShare" class="btn btn--primary">🔗 Générer le lien à partager</button>
+        <div id="shareResult" class="share-result hidden">
+          <textarea id="shareLink" readonly rows="2"></textarea>
+          <div class="row">
+            <button id="btnShareWhatsapp" class="btn btn--small">WhatsApp</button>
+            <button id="btnCopyShare" class="btn btn--small">Copier le lien</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<script src="ntfy.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -163,7 +163,12 @@
         const img = new Image();
         img.onerror = () => reject(new Error("Image invalide"));
         img.onload = () => {
-          const maxDim = 520;
+          // PNG (sans perte) et pas JPEG : un QR code est fait de blocs
+          // noir/blanc nets, et les artefacts JPEG peuvent le rendre
+          // illisible par le lecteur de la salle. On limite surtout la
+          // résolution pour garder une taille raisonnable (un QR se scanne
+          // très bien à cette taille).
+          const maxDim = 460;
           let { width, height } = img;
           if (width > maxDim || height > maxDim) {
             if (width > height) {
@@ -181,7 +186,7 @@
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/jpeg", 0.72));
+          resolve(canvas.toDataURL("image/png"));
         };
         img.src = reader.result;
       };
@@ -266,8 +271,8 @@
       const link = buildShareLink();
       shareLink.value = link;
       shareResult.classList.remove("hidden");
-      if (link.length > 60000) {
-        showToast("Attention : le lien est très long, WhatsApp pourrait le refuser. Essaie une capture plus petite.", 5000);
+      if (link.length > 45000) {
+        showToast("Attention : le lien est très long (capture trop complexe). Recadre la capture sur juste le QR code et recommence.", 6000);
       }
     });
 

@@ -26,6 +26,7 @@
     <!-- Bandeau d'état -->
     <section id="statusBanner" class="status status--loading">
       <div class="status__text">Vérification du statut…</div>
+      <button id="btnRetry" class="btn btn--small btn--ghost hidden">Réessayer</button>
     </section>
 
     <!-- Mode invité : demande du prénom avant toute action -->
@@ -97,6 +98,8 @@
         </div>
         <button id="btnRegenTopic" class="btn btn--small btn--ghost">Régénérer le canal</button>
         <p class="muted">Installe l'app gratuite <strong>ntfy</strong> (Android / iPhone), puis abonne-toi à ce canal pour recevoir les notifications même quand l'appli n'est pas ouverte. Ton père et tes amis devraient faire pareil.</p>
+        <a id="btnNtfyApp" class="btn btn--small hidden" href="#">📲 Ouvrir / s'abonner dans l'app ntfy</a>
+        <a id="btnNtfyWeb" class="btn btn--small btn--ghost" href="#" target="_blank" rel="noopener">🌐 Sans rien installer (voir les notifs dans le navigateur)</a>
       </div>
 
       <div class="field">
@@ -105,10 +108,29 @@
         <div id="shareResult" class="share-result hidden">
           <textarea id="shareLink" readonly rows="2"></textarea>
           <div class="row">
+            <button id="btnNativeShare" class="btn btn--small hidden">Partager…</button>
             <button id="btnShareWhatsapp" class="btn btn--small">WhatsApp</button>
             <button id="btnCopyShare" class="btn btn--small">Copier le lien</button>
           </div>
         </div>
+      </div>
+
+      <div class="field">
+        <label>Historique récent</label>
+        <ul id="historyList" class="history-list">
+          <li class="muted">Chargement…</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fenêtre de confirmation (remplace les popups natifs du navigateur) -->
+  <div id="confirmOverlay" class="overlay hidden">
+    <div class="overlay__panel overlay__panel--center">
+      <p id="confirmMessage" class="confirm-message"></p>
+      <div class="row">
+        <button id="confirmNo" class="btn btn--ghost">Annuler</button>
+        <button id="confirmYes" class="btn btn--danger btn--solid">Confirmer</button>
       </div>
     </div>
   </div>

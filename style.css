@@ -74,6 +74,7 @@ body {
 .status--locked-other { background: rgba(226, 87, 76, 0.16); color: var(--danger); border: 1px solid var(--danger); }
 .status--locked-mine { background: rgba(224, 169, 48, 0.16); color: var(--warn); border: 1px solid var(--warn); }
 .status__sub { display: block; font-weight: 400; font-size: 0.9rem; margin-top: 4px; opacity: 0.85; }
+.status #btnRetry { margin: 10px auto 0; display: block; }
 
 label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 6px; }
 
@@ -120,8 +121,12 @@ input[type="file"] { display: none; }
 .btn--primary { background: var(--accent); color: #042c1d; }
 .btn--primary:disabled { background: #30463d; color: #6c8d81; cursor: not-allowed; }
 .btn--danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.btn--danger.btn--solid { background: var(--danger); color: white; border: none; }
 .btn--small { width: auto; padding: 8px 14px; font-size: 0.85rem; margin-top: 8px; }
 .btn--ghost { background: transparent; border: 1px solid var(--panel-border); color: var(--muted); }
+a.btn { text-decoration: none; text-align: center; display: inline-block; }
+a.btn:visited { color: inherit; }
+#btnNtfyApp { background: var(--accent-dark); color: white; }
 
 .hidden { display: none !important; }
 
@@ -158,6 +163,21 @@ input[type="file"] { display: none; }
   border-top: 1px solid var(--panel-border);
 }
 .overlay__header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+
+.overlay__panel--center {
+  align-self: center;
+  margin: auto 16px;
+  border-radius: 18px;
+  max-width: 380px;
+}
+.confirm-message { margin: 4px 0 16px; line-height: 1.4; }
+#confirmOverlay.overlay { align-items: center; justify-content: center; }
+#confirmOverlay .row .btn { flex: 1; margin-top: 0; }
+
+.history-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.history-list li { padding: 8px 0; border-bottom: 1px solid var(--panel-border); color: var(--muted); }
+.history-list li:last-child { border-bottom: none; }
+.history-list strong { color: var(--text); }
 
 .settings-preview {
   width: 100%;

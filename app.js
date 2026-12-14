@@ -42,6 +42,15 @@
   const shareLink = el("shareLink");
   const btnShareWhatsapp = el("btnShareWhatsapp");
   const btnCopyShare = el("btnCopyShare");
+  const btnNativeShare = el("btnNativeShare");
+  const btnNtfyApp = el("btnNtfyApp");
+  const btnNtfyWeb = el("btnNtfyWeb");
+  const historyList = el("historyList");
+  const btnRetry = el("btnRetry");
+  const confirmOverlay = el("confirmOverlay");
+  const confirmMessage = el("confirmMessage");
+  const confirmYes = el("confirmYes");
+  const confirmNo = el("confirmNo");
   const toast = el("toast");
 
   // ---------- État ----------
@@ -70,6 +79,25 @@
     localSession = s;
     if (s) localStorage.setItem(LS.session, JSON.stringify(s));
     else localStorage.removeItem(LS.session);
+  }
+
+  // Fenêtre de confirmation maison (plus cohérente visuellement que
+  // window.confirm, surtout en appli installée).
+  function confirmDialog(message) {
+    return new Promise((resolve) => {
+      confirmMessage.textContent = message;
+      confirmOverlay.classList.remove("hidden");
+      const cleanup = (result) => {
+        confirmOverlay.classList.add("hidden");
+        confirmYes.removeEventListener("click", onYes);
+        confirmNo.removeEventListener("click", onNo);
+        resolve(result);
+      };
+      const onYes = () => cleanup(true);
+      const onNo = () => cleanup(false);
+      confirmYes.addEventListener("click", onYes);
+      confirmNo.addEventListener("click", onNo);
+    });
   }
 
   function showToast(msg, ms = 2600) {
@@ -117,6 +145,7 @@
       });
       mainPanel.classList.remove("hidden");
       qrImage.src = qrDataUrl;
+      btnUse.textContent = "Afficher le code";
     } else {
       mode = "owner";
       topic = localStorage.getItem(LS.topic);
@@ -130,6 +159,7 @@
       ownerNameInput.value = myName;
       ownerNameSettings.value = myName;
       if (qrDataUrl) settingsPreview.src = qrDataUrl;
+      updateNtfyLinks();
 
       if (!qrDataUrl) {
         ownerSetup.classList.remove("hidden");
@@ -217,6 +247,43 @@
     });
   }
 
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
+  function updateNtfyLinks() {
+    // ntfy:// n'ouvre l'app et ne s'abonne en un tap que sur Android (limite
+    // d'Apple sur iOS, cf. doc officielle de ntfy).
+    if (isAndroid) {
+      btnNtfyApp.href = `ntfy://ntfy.sh/${encodeURIComponent(topic)}?display=${encodeURIComponent("Badge salle")}`;
+      btnNtfyApp.classList.remove("hidden");
+    } else {
+      btnNtfyApp.classList.add("hidden");
+    }
+    // Solution "sans rien installer" : la page web officielle de ntfy.sh
+    // affiche aussi les notifications en direct, tant que l'onglet est ouvert.
+    btnNtfyWeb.href = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+  }
+
+  async function loadHistory() {
+    historyList.innerHTML = `<li class="muted">Chargement…</li>`;
+    try {
+      const events = await NtfyClient.getHistory(topic, 5);
+      if (!events.length) {
+        historyList.innerHTML = `<li class="muted">Aucune utilisation récente.</li>`;
+        return;
+      }
+      historyList.innerHTML = events
+        .map((ev) => {
+          const start = new Date(ev._time);
+          const date = `${String(start.getDate()).padStart(2, "0")}/${String(start.getMonth() + 1).padStart(2, "0")}`;
+          const time = fmtClock(ev._time);
+          return `<li><strong>${escapeHtml(ev.name || "?")}</strong> — ${date} à ${time} → libre à ${fmtClock(ev.until)}</li>`;
+        })
+        .join("");
+    } catch (e) {
+      historyList.innerHTML = `<li class="muted">Historique indisponible pour l'instant.</li>`;
+    }
+  }
+
   function maybeFinishSetup() {
     if (qrDataUrl && myName) {
       ownerSetup.classList.add("hidden");
@@ -227,7 +294,10 @@
 
   // ---------- Réglages ----------
   function wireSettings() {
-    btnSettings.addEventListener("click", () => settingsOverlay.classList.remove("hidden"));
+    btnSettings.addEventListener("click", () => {
+      settingsOverlay.classList.remove("hidden");
+      loadHistory();
+    });
     btnCloseSettings.addEventListener("click", () => settingsOverlay.classList.add("hidden"));
 
     qrFileInputSettings.addEventListener("change", async () => {
@@ -253,14 +323,17 @@
 
     btnCopyTopic.addEventListener("click", () => copyText(topic, "Canal copié."));
 
-    btnRegenTopic.addEventListener("click", () => {
-      if (!confirm("Régénérer le canal ? Les anciens liens de partage cesseront de fonctionner.")) return;
+    btnRegenTopic.addEventListener("click", async () => {
+      const ok = await confirmDialog("Régénérer le canal ? Les anciens liens de partage cesseront de fonctionner.");
+      if (!ok) return;
       topic = NtfyClient.randomTopic();
       localStorage.setItem(LS.topic, topic);
       topicValue.textContent = topic;
+      updateNtfyLinks();
       shareResult.classList.add("hidden");
       showToast("Nouveau canal généré.");
       pollAndRender();
+      loadHistory();
     });
 
     btnShare.addEventListener("click", () => {
@@ -271,6 +344,7 @@
       const link = buildShareLink();
       shareLink.value = link;
       shareResult.classList.remove("hidden");
+      btnNativeShare.classList.toggle("hidden", !navigator.share);
       if (link.length > 45000) {
         showToast("Attention : le lien est très long (capture trop complexe). Recadre la capture sur juste le QR code et recommence.", 6000);
       }
@@ -281,6 +355,18 @@
     btnShareWhatsapp.addEventListener("click", () => {
       const msg = `Voici le badge pour la salle de sport (valable 3h après utilisation) :\n${shareLink.value}`;
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
+    });
+
+    btnNativeShare.addEventListener("click", async () => {
+      try {
+        await navigator.share({
+          title: "Badge salle de sport",
+          text: "Voici le badge pour la salle de sport (valable 3h après utilisation) :",
+          url: shareLink.value,
+        });
+      } catch (e) {
+        // L'utilisateur a juste annulé le partage : rien à faire.
+      }
     });
   }
 
@@ -311,8 +397,15 @@
     try {
       currentStatus = await NtfyClient.getStatus(topic);
     } catch (e) {
+      console.error(e);
       statusBanner.className = "status status--loading";
-      statusBanner.innerHTML = `<div class="status__text">Connexion impossible pour l'instant…</div>`;
+      const msg =
+        e.status === 429
+          ? "Quota gratuit de notifications atteint pour aujourd'hui (ça repart demain)."
+          : "Connexion impossible pour l'instant…";
+      statusBanner.innerHTML = `<div class="status__text">${msg}</div>`;
+      btnRetry.classList.remove("hidden");
+      statusBanner.appendChild(btnRetry);
       return;
     }
     render();
@@ -388,6 +481,10 @@
   function wireMainActions() {
     btnUse.addEventListener("click", onUse);
     btnCancel.addEventListener("click", onCancel);
+    btnRetry.addEventListener("click", () => {
+      btnRetry.classList.add("hidden");
+      pollAndRender();
+    });
   }
 
   async function onUse() {
@@ -410,14 +507,26 @@
       hint.textContent = "Publication de la notification…";
       const id = NtfyClient.randomId();
       const until = Date.now() + THREE_HOURS_MS;
-      await NtfyClient.lock(topic, { id, name, until });
+      const result = await NtfyClient.lock(topic, { id, name, until });
+      // Dès que la 1ère annonce est partie, on considère que c'est verrouillé
+      // chez nous aussi (même si la notif différée "libre" a échoué) : sinon
+      // cet appareil montrerait "libre" alors que tous les autres le voient
+      // "pris", et le bouton Annuler ne serait plus accessible pour corriger.
       saveSession({ id, name, until });
       currentStatus = { locked: true, name, until, id };
       render();
-      showToast("C'est parti, libre dans 3h.");
+      if (result.scheduleFailed) {
+        showToast("Verrouillé, mais la notification de fin n'a pas pu être programmée. Vérifie avant 3h, ou annule si besoin.", 6000);
+      } else {
+        showToast("C'est parti, libre dans 3h.");
+      }
     } catch (e) {
       console.error(e);
-      showToast("Erreur réseau : réessaie dans un instant.");
+      if (e.status === 429) {
+        showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie plus tard.", 5000);
+      } else {
+        showToast("Erreur réseau : réessaie dans un instant.");
+      }
       render();
     } finally {
       busy = false;
@@ -426,7 +535,8 @@
 
   async function onCancel() {
     if (!localSession) return;
-    if (!confirm("Annuler l'utilisation du badge ?")) return;
+    const ok = await confirmDialog("Annuler l'utilisation du badge ?");
+    if (!ok) return;
     busy = true;
     btnCancel.disabled = true;
     hint.textContent = "Annulation…";
@@ -438,7 +548,11 @@
       showToast("Annulé, c'est de nouveau libre.");
     } catch (e) {
       console.error(e);
-      showToast("Erreur réseau : réessaie.");
+      if (e.status === 429) {
+        showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie dans quelques minutes.", 5000);
+      } else {
+        showToast("Erreur réseau : réessaie.");
+      }
     } finally {
       busy = false;
       btnCancel.disabled = false;

@@ -29,7 +29,9 @@ const NtfyClient = (() => {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new Error(`ntfy publish failed (${res.status}): ${text}`);
+      const err = new Error(`ntfy publish failed (${res.status}): ${text}`);
+      err.status = res.status;
+      throw err;
     }
     return res.json().catch(() => ({}));
   }
@@ -52,7 +54,11 @@ const NtfyClient = (() => {
   async function fetchEvents(topic, lookbackHours = 6) {
     const since = Math.floor(Date.now() / 1000) - lookbackHours * 3600;
     const res = await fetch(topicUrl(topic, `/json?poll=1&since=${since}`));
-    if (!res.ok) throw new Error(`ntfy poll failed (${res.status})`);
+    if (!res.ok) {
+      const err = new Error(`ntfy poll failed (${res.status})`);
+      err.status = res.status;
+      throw err;
+    }
     const text = await res.text();
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     const events = [];
@@ -91,21 +97,32 @@ const NtfyClient = (() => {
   }
 
   async function lock(topic, { id, name, until }) {
-    const untilDate = new Date(until);
-    const hh = String(untilDate.getHours()).padStart(2, "0");
-    const mm = String(untilDate.getMinutes()).padStart(2, "0");
+    // 1) Annonce immédiate : si elle échoue, rien n'a été publié, l'appelant
+    // peut considérer que le verrouillage n'a pas eu lieu du tout.
     await publish(topic, {
       title: `🔒 ${name} utilise le badge`,
       body: JSON.stringify({ type: "lock", id, name, until }),
     });
-    const delaySeconds = Math.round((until - Date.now()) / 1000);
-    await publish(topic, {
-      title: `🔓 C'est libre !`,
-      body: JSON.stringify({ type: "free", id }),
-      delaySeconds,
-      sequenceId: id,
-    });
-    return { id, name, until, hh, mm };
+
+    // 2) Notification différée "libre" : uniquement "best effort". Si elle
+    // échoue (quota ntfy.sh atteint, coupure réseau), le badge est quand même
+    // correctement pris pour tout le monde (calculé via `until`) : on ne fait
+    // pas échouer tout le verrouillage pour autant, pour éviter qu'un appareil
+    // pense que c'est libre alors que les autres le voient occupé.
+    let scheduleFailed = false;
+    try {
+      const delaySeconds = Math.round((until - Date.now()) / 1000);
+      await publish(topic, {
+        title: `🔓 C'est libre !`,
+        body: JSON.stringify({ type: "free", id }),
+        delaySeconds,
+        sequenceId: id,
+      });
+    } catch (e) {
+      console.warn("Notification différée 'libre' non programmée", e);
+      scheduleFailed = true;
+    }
+    return { id, name, until, scheduleFailed };
   }
 
   async function cancel(topic, id, name) {
@@ -114,6 +131,15 @@ const NtfyClient = (() => {
       title: `↩️ Annulé`,
       body: JSON.stringify({ type: "free", id }),
     });
+  }
+
+  // Petit historique des dernières utilisations (verrous), du plus récent au
+  // plus ancien, pour affichage informatif dans les réglages.
+  async function getHistory(topic, limit = 5) {
+    const events = await fetchEvents(topic, 48);
+    const locks = events.filter((ev) => ev.type === "lock");
+    locks.sort((a, b) => b._time - a._time);
+    return locks.slice(0, limit);
   }
 
   function randomTopic() {
@@ -127,5 +153,5 @@ const NtfyClient = (() => {
     return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  return { getStatus, lock, cancel, randomTopic, randomId };
+  return { getStatus, lock, cancel, getHistory, randomTopic, randomId };
 })();

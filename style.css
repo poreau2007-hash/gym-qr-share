@@ -39,6 +39,29 @@ body {
   margin: 0;
 }
 
+.tabbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.tab-btn {
+  flex: 1;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  color: var(--muted);
+  padding: 10px 6px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-btn.active {
+  background: rgba(25, 199, 138, 0.18);
+  border-color: var(--accent-dark);
+  color: var(--accent);
+}
+.tab-panel.hidden { display: none; }
+
 .icon-btn {
   background: var(--panel);
   border: 1px solid var(--panel-border);
@@ -178,6 +201,25 @@ a.btn:visited { color: inherit; }
 .history-list li { padding: 8px 0; border-bottom: 1px solid var(--panel-border); color: var(--muted); }
 .history-list li:last-child { border-bottom: none; }
 .history-list strong { color: var(--text); }
+
+.plan-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.plan-item__text { flex: 1; }
+.plan-item__note { display: block; font-size: 0.8rem; opacity: 0.8; }
+.plan-item__del {
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
 
 .settings-preview {
   width: 100%;

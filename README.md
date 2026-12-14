@@ -112,6 +112,33 @@ sans elle, personne ne reçoit de notification en arrière-plan.
   appuie sur le bouton pour afficher le code — et toi (et les autres
   abonnés au canal ntfy) recevez la notification à ce moment-là.
 
+### Onglet 📅 Planning
+
+Pour prévenir les autres d'un passage à venir (sans forcément utiliser le
+badge tout de suite) : choisis une date/heure et une note facultative, puis
+« Prévenir les autres » — ça envoie une notification et ajoute l'entrée à la
+liste « À venir », visible par tout le monde. Chacun ne peut supprimer que
+ses propres prévisions.
+
+Limite technique à connaître : ntfy.sh (gratuit) ne garde l'historique des
+messages que 12h. Au-delà, une prévision reste dans la liste sur les
+appareils qui étaient déjà ouverts pendant ces 12h (elle est mémorisée
+localement), mais un appareil qui se connecte pour la première fois après
+coup ne la verra plus dans la liste — la notification, elle, a quand même
+bien été reçue au moment de l'annonce.
+
+### Onglet 👥 Invité
+
+Si ta salle te fournit un **second QR code distinct pour tes invités**,
+valable seulement dans les minutes qui suivent une entrée avec le badge
+principal (règle courante dans beaucoup de salles) : importe sa capture
+d'écran une fois dans cet onglet (propriétaire uniquement, jamais visible
+par quelqu'un qui n'a que le lien de partage). Le QR invité ne s'affiche
+que dans les **15 minutes** qui suivent la dernière utilisation du QR
+principal (par toi ou quelqu'un à qui tu l'as prêté), avec un compte à
+rebours ; passé ce délai, utilise à nouveau le QR principal pour réactiver
+la fenêtre.
+
 ## Limites à connaître
 
 - **Pas de verrou "atomique"** : sans serveur, si deux personnes appuient

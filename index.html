@@ -21,50 +21,105 @@
     <button id="btnSettings" class="icon-btn" title="Réglages" aria-label="Réglages">⚙️</button>
   </header>
 
+  <nav id="tabBar" class="tabbar">
+    <button class="tab-btn active" data-tab="badge">🔑 Badge</button>
+    <button class="tab-btn" data-tab="planning">📅 Planning</button>
+    <button id="tabBtnInvite" class="tab-btn hidden" data-tab="invite">👥 Invité</button>
+  </nav>
+
   <main id="main">
 
-    <!-- Bandeau d'état -->
-    <section id="statusBanner" class="status status--loading">
-      <div class="status__text">Vérification du statut…</div>
-      <button id="btnRetry" class="btn btn--small btn--ghost hidden">Réessayer</button>
-    </section>
+    <div id="tabBadge" class="tab-panel">
+      <!-- Bandeau d'état -->
+      <section id="statusBanner" class="status status--loading">
+        <div class="status__text">Vérification du statut…</div>
+        <button id="btnRetry" class="btn btn--small btn--ghost hidden">Réessayer</button>
+      </section>
 
-    <!-- Mode invité : demande du prénom avant toute action -->
-    <section id="guestNameSection" class="card hidden">
-      <label for="guestName">Ton prénom (affiché dans la notification)</label>
-      <input id="guestName" type="text" placeholder="Ex. Julien" autocomplete="given-name" maxlength="30" />
-    </section>
+      <!-- Mode invité : demande du prénom avant toute action -->
+      <section id="guestNameSection" class="card hidden">
+        <label for="guestName">Ton prénom (affiché dans la notification)</label>
+        <input id="guestName" type="text" placeholder="Ex. Julien" autocomplete="given-name" maxlength="30" />
+      </section>
 
-    <!-- Configuration initiale (propriétaire uniquement, avant tout enregistrement) -->
-    <section id="ownerSetup" class="card hidden">
-      <h2>Premier réglage</h2>
-      <p>Importe une capture d'écran de ton QR code d'abonnement. Elle restera uniquement sur cet appareil (jamais envoyée nulle part, jamais sur GitHub).</p>
-      <label class="file-input">
-        📷 Choisir la capture d'écran
-        <input id="qrFileInput" type="file" accept="image/*" />
-      </label>
-      <div class="field">
-        <label for="ownerName">Ton prénom (affiché dans les notifications)</label>
-        <input id="ownerName" type="text" placeholder="Ex. Moi" maxlength="30" />
-      </div>
-    </section>
+      <!-- Configuration initiale (propriétaire uniquement, avant tout enregistrement) -->
+      <section id="ownerSetup" class="card hidden">
+        <h2>Premier réglage</h2>
+        <p>Importe une capture d'écran de ton QR code d'abonnement. Elle restera uniquement sur cet appareil (jamais envoyée nulle part, jamais sur GitHub).</p>
+        <label class="file-input">
+          📷 Choisir la capture d'écran
+          <input id="qrFileInput" type="file" accept="image/*" />
+        </label>
+        <div class="field">
+          <label for="ownerName">Ton prénom (affiché dans les notifications)</label>
+          <input id="ownerName" type="text" placeholder="Ex. Moi" maxlength="30" />
+        </div>
+      </section>
 
-    <!-- Panneau principal -->
-    <section id="mainPanel" class="card hidden">
-      <div id="qrWrap" class="qr-wrap hidden">
-        <img id="qrImage" alt="QR code de l'abonnement" />
-      </div>
+      <!-- Panneau principal -->
+      <section id="mainPanel" class="card hidden">
+        <div id="qrWrap" class="qr-wrap hidden">
+          <img id="qrImage" alt="QR code de l'abonnement" />
+        </div>
 
-      <div id="countdownWrap" class="countdown hidden">
-        <div class="countdown__label">Libre dans</div>
-        <div id="countdownValue" class="countdown__value">--:--:--</div>
-      </div>
+        <div id="countdownWrap" class="countdown hidden">
+          <div class="countdown__label">Libre dans</div>
+          <div id="countdownValue" class="countdown__value">--:--:--</div>
+        </div>
 
-      <button id="btnUse" class="btn btn--primary">Utiliser le QR</button>
-      <button id="btnCancel" class="btn btn--danger hidden">Annuler</button>
+        <button id="btnUse" class="btn btn--primary">Utiliser le QR</button>
+        <button id="btnCancel" class="btn btn--danger hidden">Annuler</button>
 
-      <p id="hint" class="hint"></p>
-    </section>
+        <p id="hint" class="hint"></p>
+      </section>
+    </div>
+
+    <!-- Onglet Planning : prévenir les autres qu'on prévoit d'aller à la salle -->
+    <div id="tabPlanning" class="tab-panel hidden">
+      <section class="card">
+        <h2>Prévoir un passage</h2>
+        <div class="field">
+          <label for="planWhen">Quand ?</label>
+          <input id="planWhen" type="datetime-local" />
+        </div>
+        <div class="field">
+          <label for="planNote">Note (facultatif)</label>
+          <input id="planNote" type="text" maxlength="60" placeholder="Ex. jambes, avec Julien…" />
+        </div>
+        <button id="btnAddPlan" class="btn btn--primary">Prévenir les autres</button>
+      </section>
+
+      <section class="card">
+        <h2>À venir</h2>
+        <ul id="planList" class="history-list">
+          <li class="muted">Chargement…</li>
+        </ul>
+        <p class="muted" style="margin-top:12px;">Les prévisions annoncées il y a plus de 12h peuvent disparaître de cette liste sur un appareil qui vient de se connecter (limite technique du service de notifications gratuit) — mais la notification, elle, a bien été reçue.</p>
+      </section>
+    </div>
+
+    <!-- Onglet Invité : QR code compagnon, valable 15 min après une entrée principale -->
+    <div id="tabInvite" class="tab-panel hidden">
+      <section id="inviteSetup" class="card hidden">
+        <h2>QR invité</h2>
+        <p>Importe la capture d'écran de ton 2e QR code (pass invité de ta salle). Il reste uniquement sur cet appareil.</p>
+        <label class="file-input">
+          📷 Choisir la capture d'écran
+          <input id="guestQrFileInput" type="file" accept="image/*" />
+        </label>
+      </section>
+
+      <section id="inviteMain" class="card hidden">
+        <div id="inviteQrWrap" class="qr-wrap hidden">
+          <img id="inviteQrImage" alt="QR code invité" />
+        </div>
+        <p id="inviteStatus" class="hint"></p>
+        <label class="file-input file-input--small">
+          Changer la photo du QR invité
+          <input id="guestQrFileInputSettings" type="file" accept="image/*" />
+        </label>
+      </section>
+    </div>
 
   </main>
 

@@ -142,6 +142,14 @@ const NtfyClient = (() => {
     return locks.slice(0, limit);
   }
 
+  // Événements de planning ("plan" / "plan_cancel"), bornés par la durée de
+  // cache gratuite de ntfy.sh (12h) : voir la mise en cache côté app.js pour
+  // la persistance au-delà de cette fenêtre.
+  async function getPlanEvents(topic, lookbackHours = 12) {
+    const events = await fetchEvents(topic, lookbackHours);
+    return events.filter((ev) => ev.type === "plan" || ev.type === "plan_cancel");
+  }
+
   function randomTopic() {
     const bytes = new Uint8Array(20);
     crypto.getRandomValues(bytes);
@@ -153,5 +161,5 @@ const NtfyClient = (() => {
     return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  return { getStatus, lock, cancel, getHistory, randomTopic, randomId };
+  return { getStatus, lock, cancel, getHistory, getPlanEvents, publish, randomTopic, randomId };
 })();

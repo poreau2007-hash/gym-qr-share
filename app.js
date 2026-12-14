@@ -7,9 +7,13 @@
     name: "gymqr.name",
     guestName: "gymqr.guestName",
     session: "gymqr.session",
+    plans: "gymqr.plans",
+    myPlanIds: "gymqr.myPlanIds",
+    guestImage: "gymqr.guestImage",
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+  const FIFTEEN_MIN_MS = 15 * 60 * 1000;
   const POLL_INTERVAL_MS = 20000;
 
   // ---------- Éléments ----------
@@ -53,6 +57,26 @@
   const confirmNo = el("confirmNo");
   const toast = el("toast");
 
+  // Onglets
+  const tabBar = el("tabBar");
+  const tabBtnInvite = el("tabBtnInvite");
+  const tabPanels = { badge: el("tabBadge"), planning: el("tabPlanning"), invite: el("tabInvite") };
+
+  // Planning
+  const planWhen = el("planWhen");
+  const planNote = el("planNote");
+  const btnAddPlan = el("btnAddPlan");
+  const planList = el("planList");
+
+  // Invité
+  const inviteSetup = el("inviteSetup");
+  const inviteMain = el("inviteMain");
+  const inviteQrWrap = el("inviteQrWrap");
+  const inviteQrImage = el("inviteQrImage");
+  const inviteStatus = el("inviteStatus");
+  const guestQrFileInput = el("guestQrFileInput");
+  const guestQrFileInputSettings = el("guestQrFileInputSettings");
+
   // ---------- État ----------
   let mode = "owner"; // "owner" | "guest"
   let topic = null;
@@ -63,6 +87,8 @@
   let pollTimer = null;
   let countdownTimer = null;
   let busy = false;
+  let guestQrDataUrl = null;
+  let lastMainEntry = null; // dernier événement "lock" connu (pour la fenêtre invité de 15 min)
 
   function loadSession() {
     try {
@@ -170,10 +196,16 @@
         qrImage.src = qrDataUrl;
       }
 
+      tabBtnInvite.classList.remove("hidden");
+      guestQrDataUrl = localStorage.getItem(LS.guestImage);
+      wireInviteTab();
+
       wireOwnerSetup();
       wireSettings();
     }
 
+    wireTabs();
+    wirePlanning();
     wireMainActions();
     startPolling();
     document.addEventListener("visibilitychange", () => {
@@ -245,6 +277,218 @@
       ownerNameSettings.value = ownerNameInput.value;
       maybeFinishSetup();
     });
+  }
+
+  // ---------- Onglets ----------
+  function wireTabs() {
+    tabBar.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-btn");
+      if (!btn) return;
+      const tab = btn.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      Object.entries(tabPanels).forEach(([name, panel]) => panel.classList.toggle("hidden", name !== tab));
+      if (tab === "planning") refreshPlans();
+      if (tab === "invite") refreshInviteTab();
+    });
+  }
+
+  // ---------- Planning ----------
+  function loadPlanCache() {
+    try {
+      return JSON.parse(localStorage.getItem(LS.plans) || "{}");
+    } catch (e) {
+      return {};
+    }
+  }
+  function savePlanCache(cache) {
+    localStorage.setItem(LS.plans, JSON.stringify(cache));
+  }
+  function loadMyPlanIds() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(LS.myPlanIds) || "[]"));
+    } catch (e) {
+      return new Set();
+    }
+  }
+  function rememberMyPlanId(id) {
+    const ids = loadMyPlanIds();
+    ids.add(id);
+    localStorage.setItem(LS.myPlanIds, JSON.stringify([...ids]));
+  }
+
+  function fmtPlanDate(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    const isTomorrow = d.toDateString() === tomorrow.toDateString();
+    const time = fmtClock(ts);
+    if (sameDay) return `Aujourd'hui ${time}`;
+    if (isTomorrow) return `Demain ${time}`;
+    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${time}`;
+  }
+
+  async function refreshPlans() {
+    const cache = loadPlanCache();
+    try {
+      const events = await NtfyClient.getPlanEvents(topic, 12);
+      for (const ev of events) {
+        if (ev.type === "plan") {
+          cache[ev.id] = { id: ev.id, name: ev.name, time: ev.time, note: ev.note || "" };
+        } else if (ev.type === "plan_cancel") {
+          delete cache[ev.id];
+        }
+      }
+    } catch (e) {
+      console.warn("Rafraîchissement du planning impossible", e);
+    }
+    // Nettoyage : on oublie les prévisions trop anciennes (> 2h passées).
+    const cutoff = Date.now() - 2 * 3600 * 1000;
+    for (const id of Object.keys(cache)) {
+      if (cache[id].time < cutoff) delete cache[id];
+    }
+    savePlanCache(cache);
+    renderPlans(cache);
+  }
+
+  function renderPlans(cache) {
+    const myIds = loadMyPlanIds();
+    const entries = Object.values(cache).sort((a, b) => a.time - b.time);
+    if (!entries.length) {
+      planList.innerHTML = `<li class="muted">Personne n'a prévu de passage pour l'instant.</li>`;
+      return;
+    }
+    planList.innerHTML = entries
+      .map((p) => {
+        const mine = myIds.has(p.id);
+        const note = p.note ? `<span class="plan-item__note">${escapeHtml(p.note)}</span>` : "";
+        const del = mine ? `<button class="plan-item__del" data-id="${p.id}">Supprimer</button>` : "";
+        return `<li class="plan-item"><span class="plan-item__text"><strong>${escapeHtml(p.name)}</strong> — ${fmtPlanDate(p.time)}${note}</span>${del}</li>`;
+      })
+      .join("");
+    planList.querySelectorAll(".plan-item__del").forEach((btn) => {
+      btn.addEventListener("click", () => deletePlan(btn.dataset.id));
+    });
+  }
+
+  function wirePlanning() {
+    btnAddPlan.addEventListener("click", async () => {
+      const name = mode === "guest" ? guestNameInput.value.trim() : myName;
+      if (!name) {
+        showToast("Indique ton prénom d'abord (onglet Badge).");
+        return;
+      }
+      if (!planWhen.value) {
+        showToast("Choisis une date et une heure.");
+        return;
+      }
+      const time = new Date(planWhen.value).getTime();
+      if (Number.isNaN(time)) {
+        showToast("Date invalide.");
+        return;
+      }
+      const note = planNote.value.trim();
+      const id = NtfyClient.randomId();
+      btnAddPlan.disabled = true;
+      try {
+        await NtfyClient.publish(topic, {
+          title: `📅 ${name} prévoit d'aller à la salle`,
+          body: JSON.stringify({ type: "plan", id, name, time, note }),
+        });
+        rememberMyPlanId(id);
+        planWhen.value = "";
+        planNote.value = "";
+        showToast("C'est annoncé !");
+        refreshPlans();
+      } catch (e) {
+        console.error(e);
+        if (e.status === 429) {
+          showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui.", 5000);
+        } else {
+          showToast("Erreur réseau : réessaie.");
+        }
+      } finally {
+        btnAddPlan.disabled = false;
+      }
+    });
+  }
+
+  async function deletePlan(id) {
+    const cache = loadPlanCache();
+    const entry = cache[id];
+    const ok = await confirmDialog("Annuler cette prévision ?");
+    if (!ok) return;
+    delete cache[id];
+    savePlanCache(cache);
+    renderPlans(cache);
+    try {
+      await NtfyClient.publish(topic, {
+        title: `📅 Prévision annulée`,
+        body: JSON.stringify({ type: "plan_cancel", id }),
+      });
+    } catch (e) {
+      console.warn("Annonce d'annulation du planning impossible", e);
+    }
+  }
+
+  // ---------- Invité (QR compagnon, fenêtre de 15 min) ----------
+  function wireInviteTab() {
+    const onFile = async (input) => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await readAndCompressImage(file);
+        guestQrDataUrl = dataUrl;
+        localStorage.setItem(LS.guestImage, dataUrl);
+        renderInviteTab();
+        showToast("QR invité enregistré.");
+      } catch (e) {
+        showToast("Impossible de lire cette image.");
+      }
+    };
+    guestQrFileInput.addEventListener("change", () => onFile(guestQrFileInput));
+    guestQrFileInputSettings.addEventListener("change", () => onFile(guestQrFileInputSettings));
+    renderInviteTab();
+  }
+
+  async function refreshInviteTab() {
+    if (mode !== "owner") return;
+    try {
+      const history = await NtfyClient.getHistory(topic, 1);
+      lastMainEntry = history[0] || null;
+    } catch (e) {
+      console.warn("Vérification de la fenêtre invité impossible", e);
+    }
+    renderInviteTab();
+  }
+
+  function renderInviteTab() {
+    if (!guestQrDataUrl) {
+      inviteSetup.classList.remove("hidden");
+      inviteMain.classList.add("hidden");
+      return;
+    }
+    inviteSetup.classList.add("hidden");
+    inviteMain.classList.remove("hidden");
+    inviteQrImage.src = guestQrDataUrl;
+
+    if (!lastMainEntry) {
+      inviteQrWrap.classList.add("hidden");
+      inviteStatus.textContent = "Utilise d'abord le QR principal (onglet Badge) : le QR invité s'active pour 15 minutes à partir de ce moment-là.";
+      return;
+    }
+    const elapsed = Date.now() - lastMainEntry._time;
+    if (elapsed < FIFTEEN_MIN_MS) {
+      inviteQrWrap.classList.remove("hidden");
+      const remain = FIFTEEN_MIN_MS - elapsed;
+      const m = Math.floor(remain / 60000);
+      const s = Math.floor((remain % 60000) / 1000);
+      inviteStatus.textContent = `Dernière entrée : ${escapeHtml(lastMainEntry.name)} à ${fmtClock(lastMainEntry._time)}. Encore ${m}:${String(s).padStart(2, "0")} pour faire entrer un invité.`;
+    } else {
+      inviteQrWrap.classList.add("hidden");
+      inviteStatus.textContent = `Fenêtre expirée. Dernière entrée : ${escapeHtml(lastMainEntry.name)} à ${fmtClock(lastMainEntry._time)}. Utilise à nouveau le QR principal pour la réactiver.`;
+    }
   }
 
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -409,6 +653,8 @@
       return;
     }
     render();
+    if (mode === "owner" && guestQrDataUrl) refreshInviteTab();
+    if (!tabPanels.planning.classList.contains("hidden")) refreshPlans();
   }
 
   function render() {
@@ -454,6 +700,11 @@
       const remain = currentStatus.until - Date.now();
       countdownValue.textContent = fmtDuration(remain);
       if (remain <= 0) pollAndRender();
+    }
+    // Rafraîchit juste le texte du compte à rebours invité (sans re-sonder le
+    // réseau) tant que cet onglet est visible.
+    if (mode === "owner" && !tabPanels.invite.classList.contains("hidden")) {
+      renderInviteTab();
     }
   }
 

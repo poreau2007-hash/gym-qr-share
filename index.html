@@ -43,12 +43,15 @@
       </section>
 
       <!-- Abonnement aux notifications : sans ça, rien ne s'affiche quand l'appli
-           n'est pas ouverte. Visible dans tous les modes. -->
+           n'est pas ouverte. Visible dans tous les modes, réductible. -->
       <section id="notifyPrompt" class="card">
+        <button id="btnCloseNotifyPrompt" class="icon-btn notify-close" aria-label="Réduire">✕</button>
         <p>🔔 <strong>Important :</strong> pour être prévenu(e) même quand l'appli n'est pas ouverte (quelqu'un utilise le badge, ou il redevient libre), abonne-toi aux notifications ci-dessous. Sans ça, il n'y aura aucune alerte sur ton téléphone.</p>
         <a id="btnNtfyAppGuest" class="btn btn--small hidden" href="#">📲 Ouvrir / s'abonner dans l'app ntfy</a>
         <a id="btnNtfyWebGuest" class="btn btn--small btn--ghost" href="#" target="_blank" rel="noopener">🌐 Sans rien installer (voir les notifs dans le navigateur)</a>
+        <p class="muted notify-tip">Toujours rien après abonnement ? Vérifie sur ton téléphone : notifications autorisées pour l'app <strong>ntfy</strong>, et économie de batterie désactivée pour elle. En dernier recours, dans l'app ntfy : ouvre le canal → menu ⋮ → active "Instant delivery".</p>
       </section>
+      <button id="notifyPromptCollapsed" class="notify-collapsed hidden" type="button">🔔 Notifications</button>
 
       <!-- Configuration initiale (propriétaire uniquement, avant tout enregistrement) -->
       <section id="ownerSetup" class="card hidden">
@@ -67,6 +70,7 @@
       <!-- Panneau principal -->
       <section id="mainPanel" class="card hidden">
         <div id="qrWrap" class="qr-wrap hidden">
+          <button id="btnFullscreen" class="qr-fullscreen-btn" type="button" aria-label="Plein écran">⛶ Plein écran</button>
           <img id="qrImage" alt="QR code de l'abonnement" />
         </div>
 
@@ -82,27 +86,43 @@
       </section>
     </div>
 
-    <!-- Onglet Planning : prévenir les autres qu'on prévoit d'aller à la salle -->
+    <!-- Onglet Planning : calendrier visuel + prévoir un passage -->
     <div id="tabPlanning" class="tab-panel hidden">
       <section class="card">
-        <h2>Prévoir un passage</h2>
-        <div class="field">
-          <label for="planWhen">Quand ?</label>
-          <input id="planWhen" type="datetime-local" />
+        <div class="cal-header">
+          <button id="calPrevMonth" class="icon-btn" type="button" aria-label="Mois précédent">‹</button>
+          <div id="calMonthLabel" class="cal-month-label"></div>
+          <button id="calNextMonth" class="icon-btn" type="button" aria-label="Mois suivant">›</button>
         </div>
-        <div class="field">
-          <label for="planNote">Note (facultatif)</label>
-          <input id="planNote" type="text" maxlength="60" placeholder="Ex. jambes, avec Julien…" />
+        <div class="cal-weekdays">
+          <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
         </div>
-        <button id="btnAddPlan" class="btn btn--primary">Prévenir les autres</button>
+        <div id="calGrid" class="cal-grid"></div>
       </section>
 
       <section class="card">
-        <h2>À venir</h2>
-        <ul id="planList" class="history-list">
-          <li class="muted">Chargement…</li>
-        </ul>
-        <p class="muted" style="margin-top:12px;">Les prévisions annoncées il y a plus de 12h peuvent disparaître de cette liste sur un appareil qui vient de se connecter (limite technique du service de notifications gratuit) — mais la notification, elle, a bien été reçue.</p>
+        <h2 id="dayPlanTitle">—</h2>
+        <div id="dayPlanList" class="day-plan-list"></div>
+
+        <div class="plan-form">
+          <div class="row">
+            <div class="field">
+              <label for="planStart">De</label>
+              <input id="planStart" type="time" value="18:00" />
+            </div>
+            <div class="field">
+              <label for="planEnd">À</label>
+              <input id="planEnd" type="time" value="19:00" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="planNote">Note (facultatif)</label>
+            <input id="planNote" type="text" maxlength="60" placeholder="Ex. jambes, avec Julien…" />
+          </div>
+          <button id="btnAddPlan" class="btn btn--primary">Prévenir les autres pour ce jour</button>
+        </div>
+
+        <p class="muted" style="margin-top:12px;">Les prévisions annoncées il y a plus de 12h peuvent disparaître sur un appareil qui vient de se connecter (limite technique du service de notifications gratuit) — mais la notification, elle, a bien été reçue.</p>
       </section>
     </div>
 

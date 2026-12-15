@@ -12,6 +12,7 @@
     guestImage: "gymqr.guestImage",
     sharedTopic: "gymqr.sharedTopic",
     sharedImage: "gymqr.sharedImage",
+    notifyDismissed: "gymqr.notifyDismissed",
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
@@ -53,6 +54,10 @@
   const btnNtfyWeb = el("btnNtfyWeb");
   const btnNtfyAppGuest = el("btnNtfyAppGuest");
   const btnNtfyWebGuest = el("btnNtfyWebGuest");
+  const notifyPrompt = el("notifyPrompt");
+  const notifyPromptCollapsed = el("notifyPromptCollapsed");
+  const btnCloseNotifyPrompt = el("btnCloseNotifyPrompt");
+  const btnFullscreen = el("btnFullscreen");
   const historyList = el("historyList");
   const btnRetry = el("btnRetry");
   const confirmOverlay = el("confirmOverlay");
@@ -67,10 +72,16 @@
   const tabPanels = { badge: el("tabBadge"), planning: el("tabPlanning"), invite: el("tabInvite") };
 
   // Planning
-  const planWhen = el("planWhen");
+  const planStart = el("planStart");
+  const planEnd = el("planEnd");
   const planNote = el("planNote");
   const btnAddPlan = el("btnAddPlan");
-  const planList = el("planList");
+  const calPrevMonth = el("calPrevMonth");
+  const calNextMonth = el("calNextMonth");
+  const calMonthLabel = el("calMonthLabel");
+  const calGrid = el("calGrid");
+  const dayPlanTitle = el("dayPlanTitle");
+  const dayPlanList = el("dayPlanList");
 
   // Invité
   const inviteSetup = el("inviteSetup");
@@ -93,6 +104,30 @@
   let busy = false;
   let guestQrDataUrl = null;
   let lastMainEntry = null; // dernier événement "lock" connu (pour la fenêtre invité de 15 min)
+  let wakeLock = null;
+
+  // Planning / calendrier
+  let planCache = {};
+  const todayForCal = new Date();
+  let calViewYear = todayForCal.getFullYear();
+  let calViewMonth = todayForCal.getMonth();
+  let selectedDate = dateKey(todayForCal);
+
+  const PLAN_COLORS = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#06b6d4", "#84cc16", "#f43f5e", "#6366f1"];
+  const MONTH_NAMES = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const DAY_NAMES_FULL = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+  function dateKey(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+  function colorForName(name) {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return PLAN_COLORS[h % PLAN_COLORS.length];
+  }
 
   function loadSession() {
     try {
@@ -228,6 +263,8 @@
     wireTabs();
     wirePlanning();
     wireMainActions();
+    wireFullscreen();
+    wireNotifyPrompt();
     startPolling();
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) pollAndRender();
@@ -337,74 +374,140 @@
     localStorage.setItem(LS.myPlanIds, JSON.stringify([...ids]));
   }
 
-  function fmtPlanDate(ts) {
-    const d = new Date(ts);
-    const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
-    const tomorrow = new Date(now);
-    tomorrow.setDate(now.getDate() + 1);
-    const isTomorrow = d.toDateString() === tomorrow.toDateString();
-    const time = fmtClock(ts);
-    if (sameDay) return `Aujourd'hui ${time}`;
-    if (isTomorrow) return `Demain ${time}`;
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${time}`;
+  function buildMonthDays(year, month) {
+    const first = new Date(year, month, 1);
+    const startOffset = (first.getDay() + 6) % 7; // 0 = lundi
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < startOffset; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+    return cells;
   }
 
   async function refreshPlans() {
-    const cache = loadPlanCache();
+    planCache = loadPlanCache();
     try {
       const events = await NtfyClient.getPlanEvents(topic, 12);
       for (const ev of events) {
         if (ev.type === "plan") {
-          cache[ev.id] = { id: ev.id, name: ev.name, time: ev.time, note: ev.note || "" };
+          planCache[ev.id] = {
+            id: ev.id,
+            name: ev.name,
+            date: ev.date,
+            start: ev.start,
+            end: ev.end,
+            note: ev.note || "",
+            time: ev.time,
+          };
         } else if (ev.type === "plan_cancel") {
-          delete cache[ev.id];
+          delete planCache[ev.id];
         }
       }
     } catch (e) {
       console.warn("Rafraîchissement du planning impossible", e);
     }
-    // Nettoyage : on oublie les prévisions trop anciennes (> 2h passées).
+    // Nettoyage : on oublie les prévisions dont le créneau est terminé depuis
+    // plus de 2h (basé sur l'heure de FIN, pas de début : un créneau en cours
+    // ne doit pas disparaître avant la fin).
     const cutoff = Date.now() - 2 * 3600 * 1000;
-    for (const id of Object.keys(cache)) {
-      if (cache[id].time < cutoff) delete cache[id];
+    for (const id of Object.keys(planCache)) {
+      const p = planCache[id];
+      const endTime = p.end ? new Date(`${p.date}T${p.end}`).getTime() : p.time;
+      if (!Number.isNaN(endTime) && endTime < cutoff) delete planCache[id];
     }
-    savePlanCache(cache);
-    renderPlans(cache);
+    savePlanCache(planCache);
+    renderCalendar();
+    renderDayPlans();
   }
 
-  function renderPlans(cache) {
-    const myIds = loadMyPlanIds();
-    const entries = Object.values(cache).sort((a, b) => a.time - b.time);
-    if (!entries.length) {
-      planList.innerHTML = `<li class="muted">Personne n'a prévu de passage pour l'instant.</li>`;
-      return;
-    }
-    planList.innerHTML = entries
-      .map((p) => {
-        const mine = myIds.has(p.id);
-        const note = p.note ? `<span class="plan-item__note">${escapeHtml(p.note)}</span>` : "";
-        const del = mine ? `<button class="plan-item__del" data-id="${p.id}">Supprimer</button>` : "";
-        return `<li class="plan-item"><span class="plan-item__text"><strong>${escapeHtml(p.name)}</strong> — ${fmtPlanDate(p.time)}${note}</span>${del}</li>`;
+  function renderCalendar() {
+    calMonthLabel.textContent = `${MONTH_NAMES[calViewMonth]} ${calViewYear}`;
+    const cells = buildMonthDays(calViewYear, calViewMonth);
+    const today = dateKey(new Date());
+    calGrid.innerHTML = cells
+      .map((d) => {
+        if (!d) return `<div class="cal-cell cal-cell--empty"></div>`;
+        const key = dateKey(d);
+        const dayPlans = Object.values(planCache)
+          .filter((p) => p.date === key)
+          .sort((a, b) => a.start.localeCompare(b.start));
+        const dots = dayPlans
+          .slice(0, 3)
+          .map((p) => `<span class="cal-dot" style="background:${colorForName(p.name)}"></span>`)
+          .join("");
+        const extra = dayPlans.length > 3 ? `<span class="cal-dot-extra">+${dayPlans.length - 3}</span>` : "";
+        const classes = ["cal-cell"];
+        if (key === today) classes.push("cal-cell--today");
+        if (key === selectedDate) classes.push("cal-cell--selected");
+        return `<button type="button" class="${classes.join(" ")}" data-date="${key}"><span class="cal-cell__num">${d.getDate()}</span><span class="cal-cell__dots">${dots}${extra}</span></button>`;
       })
       .join("");
-    planList.querySelectorAll(".plan-item__del").forEach((btn) => {
+    calGrid.querySelectorAll(".cal-cell:not(.cal-cell--empty)").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedDate = btn.dataset.date;
+        renderCalendar();
+        renderDayPlans();
+      });
+    });
+  }
+
+  function renderDayPlans() {
+    const d = new Date(selectedDate + "T00:00:00");
+    dayPlanTitle.textContent = `${DAY_NAMES_FULL[(d.getDay() + 6) % 7]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`;
+    const myIds = loadMyPlanIds();
+    const entries = Object.values(planCache)
+      .filter((p) => p.date === selectedDate)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    if (!entries.length) {
+      dayPlanList.innerHTML = `<p class="muted">Personne n'a prévu de passage ce jour-là.</p>`;
+      return;
+    }
+    dayPlanList.innerHTML = entries
+      .map((p) => {
+        const mine = myIds.has(p.id);
+        const note = p.note ? ` — ${escapeHtml(p.note)}` : "";
+        const del = mine ? `<button class="plan-chip__del" data-id="${p.id}" aria-label="Supprimer">✕</button>` : "";
+        return `<div class="plan-chip" style="background:${colorForName(p.name)}"><span class="plan-chip__text"><strong>${escapeHtml(p.name)}</strong> ${p.start}–${p.end}${note}</span>${del}</div>`;
+      })
+      .join("");
+    dayPlanList.querySelectorAll(".plan-chip__del").forEach((btn) => {
       btn.addEventListener("click", () => deletePlan(btn.dataset.id));
     });
   }
 
   function wirePlanning() {
+    calPrevMonth.addEventListener("click", () => {
+      calViewMonth--;
+      if (calViewMonth < 0) {
+        calViewMonth = 11;
+        calViewYear--;
+      }
+      renderCalendar();
+    });
+    calNextMonth.addEventListener("click", () => {
+      calViewMonth++;
+      if (calViewMonth > 11) {
+        calViewMonth = 0;
+        calViewYear++;
+      }
+      renderCalendar();
+    });
+
     btnAddPlan.addEventListener("click", async () => {
       const name = mode === "guest" ? guestNameInput.value.trim() : myName;
       if (!name) {
         showToast("Indique ton prénom d'abord (onglet Badge).");
         return;
       }
-      if (!planWhen.value) {
-        showToast("Choisis une date et une heure.");
+      if (!planStart.value || !planEnd.value) {
+        showToast("Choisis une heure de début et de fin.");
         return;
       }
-      const time = new Date(planWhen.value).getTime();
+      if (planStart.value >= planEnd.value) {
+        showToast("L'heure de fin doit être après l'heure de début.");
+        return;
+      }
+      const time = new Date(`${selectedDate}T${planStart.value}`).getTime();
       if (Number.isNaN(time)) {
         showToast("Date invalide.");
         return;
@@ -414,11 +517,10 @@
       btnAddPlan.disabled = true;
       try {
         await NtfyClient.publish(topic, {
-          title: `📅 ${name} prévoit d'aller à la salle`,
-          body: JSON.stringify({ type: "plan", id, name, time, note }),
+          title: `📅 ${name} prévoit d'aller à la salle (${planStart.value}-${planEnd.value})`,
+          body: JSON.stringify({ type: "plan", id, name, date: selectedDate, start: planStart.value, end: planEnd.value, note, time }),
         });
         rememberMyPlanId(id);
-        planWhen.value = "";
         planNote.value = "";
         showToast("C'est annoncé !");
         refreshPlans();
@@ -436,13 +538,12 @@
   }
 
   async function deletePlan(id) {
-    const cache = loadPlanCache();
-    const entry = cache[id];
     const ok = await confirmDialog("Annuler cette prévision ?");
     if (!ok) return;
-    delete cache[id];
-    savePlanCache(cache);
-    renderPlans(cache);
+    delete planCache[id];
+    savePlanCache(planCache);
+    renderCalendar();
+    renderDayPlans();
     try {
       await NtfyClient.publish(topic, {
         title: `📅 Prévision annulée`,
@@ -535,6 +636,31 @@
     // affiche aussi les notifications en direct, tant que l'onglet est ouvert.
     [btnNtfyWeb, btnNtfyWebGuest].forEach((btn) => {
       if (btn) btn.href = webLink;
+    });
+  }
+
+  function applyNotifyPromptState() {
+    const dismissed = localStorage.getItem(LS.notifyDismissed) === "1";
+    notifyPrompt.classList.toggle("hidden", dismissed);
+    notifyPromptCollapsed.classList.toggle("hidden", !dismissed);
+  }
+
+  function dismissNotifyPrompt() {
+    localStorage.setItem(LS.notifyDismissed, "1");
+    applyNotifyPromptState();
+  }
+
+  function wireNotifyPrompt() {
+    applyNotifyPromptState();
+    btnCloseNotifyPrompt.addEventListener("click", dismissNotifyPrompt);
+    notifyPromptCollapsed.addEventListener("click", () => {
+      localStorage.removeItem(LS.notifyDismissed);
+      applyNotifyPromptState();
+    });
+    // On considère l'abonnement fait dès qu'on a cliqué un des liens : on
+    // réduit la carte pour ne plus gêner (elle reste rouvrable au besoin).
+    [btnNtfyApp, btnNtfyWeb, btnNtfyAppGuest, btnNtfyWebGuest].forEach((btn) => {
+      if (btn) btn.addEventListener("click", dismissNotifyPrompt);
     });
   }
 
@@ -701,6 +827,7 @@
       btnUse.classList.remove("hidden");
       btnUse.disabled = false;
       hint.textContent = "";
+      updateWakeLock(false);
     } else if (isMine) {
       statusBanner.className = "status status--locked-mine";
       statusBanner.innerHTML = `<div class="status__text">🟡 Tu utilises le badge<span class="status__sub">Libre à ${fmtClock(currentStatus.until)}</span></div>`;
@@ -709,6 +836,7 @@
       btnUse.classList.add("hidden");
       btnCancel.classList.remove("hidden");
       hint.textContent = "Une erreur ? Tu peux annuler.";
+      updateWakeLock(true);
     } else {
       statusBanner.className = "status status--locked-other";
       statusBanner.innerHTML = `<div class="status__text">⚠️ Déjà utilisé par ${escapeHtml(currentStatus.name || "quelqu'un")}<span class="status__sub">Libre à ${fmtClock(currentStatus.until)}</span></div>`;
@@ -718,6 +846,7 @@
       btnUse.classList.remove("hidden");
       btnUse.disabled = true;
       hint.textContent = "Réessaie une fois que c'est libre.";
+      updateWakeLock(false);
     }
 
     refreshButtonState();
@@ -737,6 +866,36 @@
     if (mode === "owner" && !tabPanels.invite.classList.contains("hidden")) {
       renderInviteTab();
     }
+  }
+
+  async function updateWakeLock(active) {
+    try {
+      if (active) {
+        if (!wakeLock && "wakeLock" in navigator) {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => {
+            wakeLock = null;
+          });
+        }
+      } else if (wakeLock) {
+        await wakeLock.release();
+        wakeLock = null;
+      }
+    } catch (e) {
+      // Refusé (ex. onglet en arrière-plan) : sans conséquence grave, on
+      // retentera au prochain rendu (ex. retour au premier plan).
+      console.warn("Wake lock indisponible", e);
+    }
+  }
+
+  function wireFullscreen() {
+    if (!qrWrap.requestFullscreen) {
+      btnFullscreen.classList.add("hidden");
+      return;
+    }
+    btnFullscreen.addEventListener("click", () => {
+      qrWrap.requestFullscreen().catch(() => {});
+    });
   }
 
   function refreshButtonState() {

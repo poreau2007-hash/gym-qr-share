@@ -209,24 +209,127 @@ a.btn:visited { color: inherit; }
 .history-list li:last-child { border-bottom: none; }
 .history-list strong { color: var(--text); }
 
-.plan-item {
+/* ---------- Notification : carte réductible ---------- */
+.notify-close {
+  float: right;
+  margin: -4px -4px 0 8px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.notify-tip { font-size: 0.78rem; margin-top: 10px; margin-bottom: 0; }
+.notify-collapsed {
+  display: block;
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 0.85rem;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+
+/* ---------- Plein écran du QR ---------- */
+.qr-wrap { position: relative; }
+.qr-fullscreen-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(15, 19, 16, 0.75);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  z-index: 2;
+}
+#qrImage { filter: brightness(1.12) contrast(1.1); }
+.qr-wrap:fullscreen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  background: white;
+  padding: 24px;
+}
+.qr-wrap:fullscreen img { max-width: 92vw; max-height: 92vh; width: auto; }
+.qr-wrap:fullscreen .qr-fullscreen-btn { top: 16px; right: 16px; }
+
+/* ---------- Planning : calendrier mensuel ---------- */
+.cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.cal-month-label { font-weight: 700; text-transform: capitalize; }
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cal-cell {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 0.82rem;
+  cursor: pointer;
+  padding: 2px;
+}
+.cal-cell--empty { cursor: default; }
+.cal-cell--today { border-color: var(--panel-border); font-weight: 700; }
+.cal-cell--selected { background: var(--accent); color: #06231a; font-weight: 700; }
+.cal-cell__dots { display: flex; gap: 2px; min-height: 6px; align-items: center; }
+.cal-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.cal-dot-extra { font-size: 0.6rem; opacity: 0.8; }
+
+.day-plan-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.plan-chip {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: white;
+  font-size: 0.85rem;
 }
-.plan-item__text { flex: 1; }
-.plan-item__note { display: block; font-size: 0.8rem; opacity: 0.8; }
-.plan-item__del {
-  background: transparent;
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 0.78rem;
-  cursor: pointer;
+.plan-chip__text strong { font-weight: 700; }
+.plan-chip__del {
+  background: rgba(0, 0, 0, 0.25);
+  border: none;
+  color: white;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
+  cursor: pointer;
 }
+.plan-form { border-top: 1px solid var(--panel-border); margin-top: 12px; padding-top: 12px; }
+.plan-form .row { display: flex; gap: 10px; }
+.plan-form .row .field { flex: 1; }
 
 .settings-preview {
   width: 100%;

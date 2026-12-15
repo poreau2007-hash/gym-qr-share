@@ -83,6 +83,13 @@ body {
 
 .card h2 { margin-top: 0; }
 
+#notifyPrompt {
+  border-color: var(--accent);
+  background: rgba(25, 199, 138, 0.08);
+}
+#notifyPrompt p { margin-top: 0; }
+#notifyPrompt .btn { margin-top: 8px; margin-right: 8px; }
+
 .status {
   padding: 16px;
   border-radius: 16px;

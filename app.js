@@ -51,6 +51,8 @@
   const btnNativeShare = el("btnNativeShare");
   const btnNtfyApp = el("btnNtfyApp");
   const btnNtfyWeb = el("btnNtfyWeb");
+  const btnNtfyAppGuest = el("btnNtfyAppGuest");
+  const btnNtfyWebGuest = el("btnNtfyWebGuest");
   const historyList = el("historyList");
   const btnRetry = el("btnRetry");
   const confirmOverlay = el("confirmOverlay");
@@ -190,6 +192,7 @@
       mainPanel.classList.remove("hidden");
       qrImage.src = qrDataUrl;
       btnUse.textContent = "Afficher le code";
+      updateNtfyLinks();
     } else {
       mode = "owner";
       topic = localStorage.getItem(LS.topic);
@@ -514,15 +517,22 @@
   function updateNtfyLinks() {
     // ntfy:// n'ouvre l'app et ne s'abonne en un tap que sur Android (limite
     // d'Apple sur iOS, cf. doc officielle de ntfy).
-    if (isAndroid) {
-      btnNtfyApp.href = `ntfy://ntfy.sh/${encodeURIComponent(topic)}?display=${encodeURIComponent("Badge salle")}`;
-      btnNtfyApp.classList.remove("hidden");
-    } else {
-      btnNtfyApp.classList.add("hidden");
-    }
+    const appLink = `ntfy://ntfy.sh/${encodeURIComponent(topic)}?display=${encodeURIComponent("Badge salle")}`;
+    const webLink = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+    [btnNtfyApp, btnNtfyAppGuest].forEach((btn) => {
+      if (!btn) return;
+      if (isAndroid) {
+        btn.href = appLink;
+        btn.classList.remove("hidden");
+      } else {
+        btn.classList.add("hidden");
+      }
+    });
     // Solution "sans rien installer" : la page web officielle de ntfy.sh
     // affiche aussi les notifications en direct, tant que l'onglet est ouvert.
-    btnNtfyWeb.href = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+    [btnNtfyWeb, btnNtfyWebGuest].forEach((btn) => {
+      if (btn) btn.href = webLink;
+    });
   }
 
   async function loadHistory() {

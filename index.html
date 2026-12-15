@@ -42,6 +42,14 @@
         <input id="guestName" type="text" placeholder="Ex. Julien" autocomplete="given-name" maxlength="30" />
       </section>
 
+      <!-- Abonnement aux notifications : sans ça, rien ne s'affiche quand l'appli
+           n'est pas ouverte. Visible dans tous les modes. -->
+      <section id="notifyPrompt" class="card">
+        <p>🔔 <strong>Important :</strong> pour être prévenu(e) même quand l'appli n'est pas ouverte (quelqu'un utilise le badge, ou il redevient libre), abonne-toi aux notifications ci-dessous. Sans ça, il n'y aura aucune alerte sur ton téléphone.</p>
+        <a id="btnNtfyAppGuest" class="btn btn--small hidden" href="#">📲 Ouvrir / s'abonner dans l'app ntfy</a>
+        <a id="btnNtfyWebGuest" class="btn btn--small btn--ghost" href="#" target="_blank" rel="noopener">🌐 Sans rien installer (voir les notifs dans le navigateur)</a>
+      </section>
+
       <!-- Configuration initiale (propriétaire uniquement, avant tout enregistrement) -->
       <section id="ownerSetup" class="card hidden">
         <h2>Premier réglage</h2>

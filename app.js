@@ -10,6 +10,8 @@
     plans: "gymqr.plans",
     myPlanIds: "gymqr.myPlanIds",
     guestImage: "gymqr.guestImage",
+    sharedTopic: "gymqr.sharedTopic",
+    sharedImage: "gymqr.sharedImage",
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
@@ -158,10 +160,26 @@
 
   function init() {
     const shared = parseHash();
-    if (shared) {
+    const hasOwnerSetup = !!localStorage.getItem(LS.topic) && !!localStorage.getItem(LS.image);
+    const savedShared =
+      !shared && !hasOwnerSetup
+        ? { ch: localStorage.getItem(LS.sharedTopic), qr: localStorage.getItem(LS.sharedImage) }
+        : null;
+    const effectiveShared = shared || (savedShared && savedShared.ch && savedShared.qr ? savedShared : null);
+
+    if (effectiveShared) {
       mode = "guest";
-      topic = shared.ch;
-      qrDataUrl = shared.qr;
+      topic = effectiveShared.ch;
+      qrDataUrl = effectiveShared.qr;
+      if (shared) {
+        // Mémorise le lien reçu pour que l'app reste utilisable après
+        // installation sur l'écran d'accueil (qui perd le lien d'origine).
+        localStorage.setItem(LS.sharedTopic, topic);
+        localStorage.setItem(LS.sharedImage, qrDataUrl);
+        if (history.replaceState) {
+          history.replaceState(null, "", location.pathname + location.search);
+        }
+      }
       btnSettings.classList.add("hidden");
       guestNameSection.classList.remove("hidden");
       guestNameInput.value = localStorage.getItem(LS.guestName) || "";

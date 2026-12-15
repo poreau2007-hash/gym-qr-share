@@ -515,9 +515,12 @@
   const isAndroid = /Android/i.test(navigator.userAgent);
 
   function updateNtfyLinks() {
-    // ntfy:// n'ouvre l'app et ne s'abonne en un tap que sur Android (limite
-    // d'Apple sur iOS, cf. doc officielle de ntfy).
-    const appLink = `ntfy://ntfy.sh/${encodeURIComponent(topic)}?display=${encodeURIComponent("Badge salle")}`;
+    // Lien "intent://" Android : ouvre directement l'app ntfy déjà abonnée au
+    // bon canal si elle est installée, sinon bascule automatiquement sur sa
+    // fiche Play Store (un simple "ntfy://" ne fait rien si l'app est absente,
+    // car Android ne connaît alors aucun gestionnaire pour ce schéma).
+    const playStoreUrl = encodeURIComponent("https://play.google.com/store/apps/details?id=io.heckel.ntfy");
+    const appLink = `intent://ntfy.sh/${encodeURIComponent(topic)}?display=${encodeURIComponent("Badge salle")}#Intent;scheme=ntfy;package=io.heckel.ntfy;S.browser_fallback_url=${playStoreUrl};end`;
     const webLink = `https://ntfy.sh/${encodeURIComponent(topic)}`;
     [btnNtfyApp, btnNtfyAppGuest].forEach((btn) => {
       if (!btn) return;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "badge-salle-v2";
+const CACHE_NAME = "badge-salle-v3";
 const APP_SHELL = [
   "./",
   "index.html",
@@ -9,6 +9,8 @@ const APP_SHELL = [
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/apple-touch-icon.png",
+  "icons/icon-maskable-192.png",
+  "icons/icon-maskable-512.png",
 ];
 
 self.addEventListener("install", (event) => {

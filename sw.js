@@ -1,4 +1,4 @@
-const CACHE_NAME = "badge-salle-v1";
+const CACHE_NAME = "badge-salle-v2";
 const APP_SHELL = [
   "./",
   "index.html",
@@ -27,7 +27,8 @@ self.addEventListener("activate", (event) => {
 });
 
 // Ne touche jamais aux appels vers ntfy.sh (notifications en temps réel) :
-// uniquement l'app shell, en cache-first avec repli réseau.
+// uniquement l'app shell, en réseau d'abord (toujours la dernière version
+// en ligne), avec repli sur le cache seulement hors-ligne.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -35,17 +36,14 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });

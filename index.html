@@ -88,7 +88,22 @@
 
     <!-- Onglet Planning : calendrier visuel + prévoir un passage -->
     <div id="tabPlanning" class="tab-panel hidden">
-      <section class="card">
+      <!-- Vue semaine : les séances prévues, placées selon l'heure -->
+      <section class="card card--tight">
+        <div class="cal-header">
+          <button id="weekPrev" class="icon-btn" type="button" aria-label="Semaine précédente">‹</button>
+          <div id="weekLabel" class="cal-month-label"></div>
+          <button id="weekNext" class="icon-btn" type="button" aria-label="Semaine suivante">›</button>
+        </div>
+        <div id="weekView" class="week"></div>
+        <p id="weekEmpty" class="muted week-empty hidden">Aucune séance prévue cette semaine.</p>
+        <div id="weekDetail" class="week-detail hidden"></div>
+      </section>
+
+      <button id="btnPickDate" class="btn btn--primary" type="button">📅 Indiquer une date</button>
+
+      <!-- Ajout : calendrier du mois, puis heure / note / confirmation -->
+      <section id="planAdd" class="card hidden">
         <div class="cal-header">
           <button id="calPrevMonth" class="icon-btn" type="button" aria-label="Mois précédent">‹</button>
           <div id="calMonthLabel" class="cal-month-label"></div>
@@ -98,13 +113,10 @@
           <span>Lun</span><span>Mar</span><span>Mer</span><span>Jeu</span><span>Ven</span><span>Sam</span><span>Dim</span>
         </div>
         <div id="calGrid" class="cal-grid"></div>
-      </section>
 
-      <section class="card">
-        <h2 id="dayPlanTitle">—</h2>
-        <div id="dayPlanList" class="day-plan-list"></div>
-
-        <div class="plan-form">
+        <div id="planForm" class="plan-form hidden">
+          <h2 id="dayPlanTitle">—</h2>
+          <div id="dayPlanList" class="day-plan-list"></div>
           <div class="row">
             <div class="field">
               <label for="planStart">De</label>
@@ -119,11 +131,12 @@
             <label for="planNote">Note (facultatif)</label>
             <input id="planNote" type="text" maxlength="60" placeholder="Ex. jambes, avec Julien…" />
           </div>
-          <button id="btnAddPlan" class="btn btn--primary">Prévenir les autres pour ce jour</button>
+          <button id="btnAddPlan" class="btn btn--primary">Confirmer</button>
         </div>
-
-        <p class="muted" style="margin-top:12px;">Les prévisions annoncées il y a plus de 12h peuvent disparaître sur un appareil qui vient de se connecter (limite technique du service de notifications gratuit) — mais la notification, elle, a bien été reçue.</p>
+        <button id="btnCancelAdd" class="btn btn--ghost btn--small" type="button">Fermer</button>
       </section>
+
+      <p class="muted" style="margin-top:12px;">Les séances annoncées il y a plus de 12h peuvent manquer sur un appareil qui vient de se connecter (limite du service de notifications gratuit) — mais la notification, elle, a bien été reçue.</p>
     </div>
 
     <!-- Onglet Invité : QR code compagnon, valable 15 min après une entrée principale -->
@@ -219,6 +232,12 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+
+  <!-- QR en plein écran : fond blanc sur tout l'écran, toucher pour fermer -->
+  <div id="qrFull" class="qr-full hidden" role="dialog" aria-label="QR code en plein écran">
+    <img id="qrFullImage" alt="QR code" />
+    <p class="qr-full__hint">Touche l'écran pour fermer</p>
+  </div>
 </div>
 
 <script src="ntfy.js"></script>

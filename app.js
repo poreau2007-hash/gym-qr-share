@@ -82,6 +82,20 @@
   const calGrid = el("calGrid");
   const dayPlanTitle = el("dayPlanTitle");
   const dayPlanList = el("dayPlanList");
+  const weekPrev = el("weekPrev");
+  const weekNext = el("weekNext");
+  const weekLabel = el("weekLabel");
+  const weekView = el("weekView");
+  const weekEmpty = el("weekEmpty");
+  const weekDetail = el("weekDetail");
+  const btnPickDate = el("btnPickDate");
+  const planAdd = el("planAdd");
+  const planForm = el("planForm");
+  const btnCancelAdd = el("btnCancelAdd");
+
+  // Plein écran du QR
+  const qrFull = el("qrFull");
+  const qrFullImage = el("qrFullImage");
 
   // Invité
   const inviteSetup = el("inviteSetup");
@@ -111,7 +125,9 @@
   const todayForCal = new Date();
   let calViewYear = todayForCal.getFullYear();
   let calViewMonth = todayForCal.getMonth();
-  let selectedDate = dateKey(todayForCal);
+  let selectedDate = null; // jour choisi dans le calendrier d'ajout
+  let weekStart = startOfWeek(todayForCal);
+  const HOUR_PX = 30;
 
   const PLAN_COLORS = ["#3b82f6", "#8b5cf6", "#ec4899", "#f59e0b", "#06b6d4", "#84cc16", "#f43f5e", "#6366f1"];
   const MONTH_NAMES = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -122,6 +138,20 @@
   }
   function dateKey(d) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+  function startOfWeek(d) {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+    return x;
+  }
+  function addDays(d, n) {
+    const x = new Date(d);
+    x.setDate(x.getDate() + n);
+    return x;
+  }
+  function toMinutes(hhmm) {
+    const [h, m] = hhmm.split(":").map(Number);
+    return h * 60 + m;
   }
   function colorForName(name) {
     let h = 0;
@@ -409,18 +439,123 @@
     } catch (e) {
       console.warn("Rafraîchissement du planning impossible", e);
     }
-    // Nettoyage : on oublie les prévisions dont le créneau est terminé depuis
-    // plus de 2h (basé sur l'heure de FIN, pas de début : un créneau en cours
-    // ne doit pas disparaître avant la fin).
-    const cutoff = Date.now() - 2 * 3600 * 1000;
+    // Nettoyage : on garde une semaine de séances passées (pour que la vue
+    // semaine reste complète), en se basant sur l'heure de FIN du créneau.
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
     for (const id of Object.keys(planCache)) {
       const p = planCache[id];
       const endTime = p.end ? new Date(`${p.date}T${p.end}`).getTime() : p.time;
-      if (!Number.isNaN(endTime) && endTime < cutoff) delete planCache[id];
+      if (!p.date || !p.start || !p.end || Number.isNaN(endTime) || endTime < cutoff) delete planCache[id];
     }
     savePlanCache(planCache);
+    renderPlanning();
+  }
+
+  function renderPlanning() {
+    renderWeek();
     renderCalendar();
-    renderDayPlans();
+    if (selectedDate) renderDayPlans();
+  }
+
+  // Place les séances qui se chevauchent côte à côte (colonnes) dans un jour.
+  function layoutDay(entries) {
+    const items = entries
+      .map((p) => ({ p, s: toMinutes(p.start), e: toMinutes(p.end) }))
+      .sort((a, b) => a.s - b.s || a.e - b.e);
+    let cluster = [];
+    let clusterEnd = -1;
+    const flush = () => {
+      const lanes = Math.max(...cluster.map((it) => it.lane)) + 1;
+      cluster.forEach((it) => (it.lanes = lanes));
+      cluster = [];
+    };
+    for (const it of items) {
+      if (cluster.length && it.s >= clusterEnd) flush();
+      const laneEnds = [];
+      cluster.forEach((c) => (laneEnds[c.lane] = Math.max(laneEnds[c.lane] ?? -1, c.e)));
+      let lane = laneEnds.findIndex((end) => end <= it.s);
+      if (lane === -1) lane = laneEnds.length;
+      it.lane = lane;
+      cluster.push(it);
+      clusterEnd = Math.max(clusterEnd, it.e);
+    }
+    if (cluster.length) flush();
+    return items;
+  }
+
+  function renderWeek() {
+    const days = [...Array(7)].map((_, i) => addDays(weekStart, i));
+    const last = days[6];
+    weekLabel.textContent =
+      weekStart.getMonth() === last.getMonth()
+        ? `${weekStart.getDate()} – ${last.getDate()} ${MONTH_NAMES[last.getMonth()]}`
+        : `${weekStart.getDate()} ${MONTH_NAMES[weekStart.getMonth()].slice(0, 4)}. – ${last.getDate()} ${MONTH_NAMES[last.getMonth()].slice(0, 4)}.`;
+
+    const keys = days.map(dateKey);
+    const weekEntries = Object.values(planCache).filter((p) => keys.includes(p.date));
+    let startH = 7;
+    let endH = 22;
+    weekEntries.forEach((p) => {
+      startH = Math.min(startH, Math.floor(toMinutes(p.start) / 60));
+      endH = Math.max(endH, Math.ceil(toMinutes(p.end) / 60));
+    });
+    const height = (endH - startH) * HOUR_PX;
+    const today = dateKey(new Date());
+    const DAY_SHORT = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
+    const head = days
+      .map((d, i) => `<div class="week-dayhead${keys[i] === today ? " week-dayhead--today" : ""}"><span>${DAY_SHORT[i]}</span><strong>${d.getDate()}</strong></div>`)
+      .join("");
+
+    let hours = "";
+    for (let h = startH; h < endH; h++) {
+      hours += `<span class="week-hour" style="top:${(h - startH) * HOUR_PX}px">${h}h</span>`;
+    }
+
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const cols = keys
+      .map((key) => {
+        const blocks = layoutDay(weekEntries.filter((p) => p.date === key))
+          .map(({ p, s, e, lane, lanes }) => {
+            const top = ((s - startH * 60) / 60) * HOUR_PX;
+            const h = Math.max(((e - s) / 60) * HOUR_PX, 22);
+            const left = (lane / lanes) * 100;
+            const width = 100 / lanes;
+            return `<button type="button" class="week-ev" data-id="${p.id}" style="top:${top}px;height:${h}px;left:calc(${left}% + 1px);width:calc(${width}% - 2px);background:${colorForName(p.name)}"><span class="week-ev__name">${escapeHtml(p.name)}</span><span class="week-ev__time">${p.start.replace(":00", "h").replace(":", "h")}</span></button>`;
+          })
+          .join("");
+        const nowLine =
+          key === today && nowMin >= startH * 60 && nowMin <= endH * 60
+            ? `<div class="week-now" style="top:${((nowMin - startH * 60) / 60) * HOUR_PX}px"></div>`
+            : "";
+        return `<div class="week-col${key === today ? " week-col--today" : ""}" style="height:${height}px;background-size:100% ${HOUR_PX}px">${nowLine}${blocks}</div>`;
+      })
+      .join("");
+
+    weekView.innerHTML = `<div class="week-head"><div></div>${head}</div><div class="week-body"><div class="week-hours" style="height:${height}px">${hours}</div>${cols}</div>`;
+    weekEmpty.classList.toggle("hidden", weekEntries.length > 0);
+    weekView.querySelectorAll(".week-ev").forEach((btn) => {
+      btn.addEventListener("click", () => showWeekDetail(btn.dataset.id));
+    });
+    if (weekDetail.dataset.id && !planCache[weekDetail.dataset.id]) hideWeekDetail();
+  }
+
+  function showWeekDetail(id) {
+    const p = planCache[id];
+    if (!p) return;
+    const mine = loadMyPlanIds().has(id);
+    weekDetail.dataset.id = id;
+    weekDetail.style.borderColor = colorForName(p.name);
+    weekDetail.innerHTML = `<div><strong>${escapeHtml(p.name)}</strong> — ${fmtPlanDay(p.date)}, ${p.start}–${p.end}${p.note ? `<div class="muted">${escapeHtml(p.note)}</div>` : ""}</div>${mine ? `<button type="button" class="plan-chip__del plan-chip__del--detail" aria-label="Supprimer">Supprimer</button>` : ""}`;
+    weekDetail.classList.remove("hidden");
+    const del = weekDetail.querySelector("button");
+    if (del) del.addEventListener("click", () => deletePlan(id));
+  }
+
+  function hideWeekDetail() {
+    delete weekDetail.dataset.id;
+    weekDetail.classList.add("hidden");
   }
 
   function renderCalendar() {
@@ -450,8 +585,27 @@
         selectedDate = btn.dataset.date;
         renderCalendar();
         renderDayPlans();
+        planForm.classList.remove("hidden");
+        planForm.scrollIntoView({ behavior: "smooth", block: "center" });
       });
     });
+  }
+
+  function openPlanAdd() {
+    selectedDate = null;
+    calViewYear = weekStart.getFullYear();
+    calViewMonth = weekStart.getMonth();
+    planForm.classList.add("hidden");
+    planAdd.classList.remove("hidden");
+    btnPickDate.classList.add("hidden");
+    renderCalendar();
+    planAdd.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function closePlanAdd() {
+    selectedDate = null;
+    planAdd.classList.add("hidden");
+    btnPickDate.classList.remove("hidden");
   }
 
   function fmtPlanDay(key) {
@@ -467,7 +621,7 @@
       .filter((p) => p.date === selectedDate)
       .sort((a, b) => a.start.localeCompare(b.start));
     if (!entries.length) {
-      dayPlanList.innerHTML = `<p class="muted">Personne n'a prévu de passage ce jour-là.</p>`;
+      dayPlanList.innerHTML = `<p class="muted">Personne d'autre n'a prévu d'y aller ce jour-là.</p>`;
       return;
     }
     dayPlanList.innerHTML = entries
@@ -484,6 +638,21 @@
   }
 
   function wirePlanning() {
+    weekPrev.addEventListener("click", () => {
+      weekStart = addDays(weekStart, -7);
+      hideWeekDetail();
+      renderWeek();
+    });
+    weekNext.addEventListener("click", () => {
+      weekStart = addDays(weekStart, 7);
+      hideWeekDetail();
+      renderWeek();
+    });
+    btnPickDate.addEventListener("click", openPlanAdd);
+    btnCancelAdd.addEventListener("click", closePlanAdd);
+    planCache = loadPlanCache();
+    renderWeek();
+
     calPrevMonth.addEventListener("click", () => {
       calViewMonth--;
       if (calViewMonth < 0) {
@@ -505,6 +674,10 @@
       const name = mode === "guest" ? guestNameInput.value.trim() : myName;
       if (!name) {
         showToast("Indique ton prénom d'abord (onglet Badge).");
+        return;
+      }
+      if (!selectedDate) {
+        showToast("Choisis d'abord un jour dans le calendrier.");
         return;
       }
       if (!planStart.value || !planEnd.value) {
@@ -530,7 +703,14 @@
           data: { type: "plan", id, name, date: selectedDate, start: planStart.value, end: planEnd.value, note, time },
         });
         rememberMyPlanId(id);
+        // Affichage immédiat, sans attendre l'aller-retour réseau.
+        planCache[id] = { id, name, date: selectedDate, start: planStart.value, end: planEnd.value, note, time };
+        savePlanCache(planCache);
+        weekStart = startOfWeek(new Date(`${selectedDate}T00:00:00`));
         planNote.value = "";
+        closePlanAdd();
+        renderPlanning();
+        tabPanels.planning.scrollIntoView({ behavior: "smooth", block: "start" });
         showToast("C'est annoncé !");
         refreshPlans();
       } catch (e) {
@@ -552,8 +732,8 @@
     const entry = planCache[id];
     delete planCache[id];
     savePlanCache(planCache);
-    renderCalendar();
-    renderDayPlans();
+    hideWeekDetail();
+    renderPlanning();
     try {
       await NtfyClient.publish(topic, {
         title: `📅 Prévision annulée`,
@@ -861,6 +1041,7 @@
       hint.textContent = "Réessaie une fois que c'est libre.";
       updateWakeLock(false);
     }
+    if (!isMine) closeQrFull();
 
     refreshButtonState();
     tickCountdown();
@@ -901,13 +1082,30 @@
     }
   }
 
-  function wireFullscreen() {
-    if (!qrWrap.requestFullscreen) {
-      btnFullscreen.classList.add("hidden");
-      return;
+  // Plein écran fait maison (calque blanc fixe sur tout l'écran, QR au max) :
+  // fiable partout, y compris sur iPhone où l'API plein écran n'existe pas
+  // pour une image. En plus, on demande au système de masquer ses barres.
+  function openQrFull() {
+    qrFullImage.src = qrDataUrl;
+    qrFull.classList.remove("hidden");
+    const root = document.documentElement;
+    if (root.requestFullscreen && !document.fullscreenElement) {
+      root.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
     }
-    btnFullscreen.addEventListener("click", () => {
-      qrWrap.requestFullscreen().catch(() => {});
+  }
+
+  function closeQrFull() {
+    if (qrFull.classList.contains("hidden")) return;
+    qrFull.classList.add("hidden");
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  }
+
+  function wireFullscreen() {
+    btnFullscreen.addEventListener("click", openQrFull);
+    qrFull.addEventListener("click", closeQrFull);
+    // Geste "retour" d'Android : il quitte le plein écran système → on ferme aussi le calque.
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) closeQrFull();
     });
   }
 

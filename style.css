@@ -108,7 +108,9 @@ body {
 
 label { display: block; font-size: 0.9rem; color: var(--muted); margin-bottom: 6px; }
 
-input[type="text"] {
+input[type="time"] { color-scheme: dark; min-height: 48px; }
+input[type="text"],
+input[type="time"] {
   width: 100%;
   padding: 12px;
   border-radius: 10px;
@@ -249,18 +251,105 @@ a.btn:visited { color: inherit; }
   cursor: pointer;
   z-index: 2;
 }
-#qrImage { filter: brightness(1.12) contrast(1.1); }
-.qr-wrap:fullscreen {
+#qrImage, #qrFullImage { filter: brightness(1.12) contrast(1.1); }
+.qr-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #fff;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 100vw;
-  height: 100vh;
-  background: white;
-  padding: 24px;
+  gap: 16px;
 }
-.qr-wrap:fullscreen img { max-width: 92vw; max-height: 92vh; width: auto; }
-.qr-wrap:fullscreen .qr-fullscreen-btn { top: 16px; right: 16px; }
+.qr-full.hidden { display: none; }
+.qr-full img { width: min(94vw, 80vh); height: auto; }
+.qr-full__hint { color: #777; font-size: 0.8rem; margin: 0; }
+
+/* ---------- Planning : vue semaine ---------- */
+.card--tight { padding: 14px 10px; }
+.week { font-size: 0.72rem; }
+.week-head, .week-body { display: grid; grid-template-columns: 26px repeat(7, 1fr); }
+.week-dayhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 0 6px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.week-dayhead strong { color: var(--text); font-size: 0.85rem; }
+.week-dayhead--today strong {
+  background: var(--accent);
+  color: #06231a;
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.week-hours { position: relative; }
+.week-hour {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 0.62rem;
+}
+.week-hour:first-child { transform: none; }
+.week-col {
+  position: relative;
+  border-left: 1px solid var(--panel-border);
+  background-image: linear-gradient(to bottom, var(--panel-border) 1px, transparent 1px);
+}
+.week-col--today { background-color: rgba(25, 199, 138, 0.06); }
+.week-now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--danger);
+  z-index: 1;
+}
+.week-ev {
+  position: absolute;
+  border: none;
+  border-radius: 5px;
+  color: white;
+  padding: 2px 3px;
+  overflow: hidden;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  z-index: 2;
+  font-size: 0.62rem;
+  line-height: 1.15;
+}
+.week-ev__name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week-ev__time { opacity: 0.9; white-space: nowrap; }
+.week-empty { text-align: center; margin: 10px 0 0; }
+.week-detail {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 2px solid var(--panel-border);
+  border-radius: 10px;
+  font-size: 0.85rem;
+}
+.week-detail .plan-chip__del--detail {
+  flex-shrink: 0;
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--danger);
+  font-size: 0.78rem;
+}
+#btnPickDate { margin-bottom: 16px; }
+#planAdd .plan-form { margin-top: 12px; }
+#btnCancelAdd { margin-top: 12px; }
 
 /* ---------- Planning : calendrier mensuel ---------- */
 .cal-header {
@@ -328,7 +417,7 @@ a.btn:visited { color: inherit; }
   cursor: pointer;
 }
 .plan-form { border-top: 1px solid var(--panel-border); margin-top: 12px; padding-top: 12px; }
-.plan-form .row { display: flex; gap: 10px; }
+.plan-form .row { display: flex; gap: 10px; align-items: flex-start; }
 .plan-form .row .field { flex: 1; }
 
 .settings-preview {

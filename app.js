@@ -196,6 +196,9 @@
   }
 
   function init() {
+    if (location.hash.startsWith("#ev=") && history.replaceState) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     const shared = parseHash();
     const hasOwnerSetup = !!localStorage.getItem(LS.topic) && !!localStorage.getItem(LS.image);
     const savedShared =
@@ -451,9 +454,14 @@
     });
   }
 
+  function fmtPlanDay(key) {
+    const d = new Date(key + "T00:00:00");
+    const day = DAY_NAMES_FULL[(d.getDay() + 6) % 7];
+    return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`;
+  }
+
   function renderDayPlans() {
-    const d = new Date(selectedDate + "T00:00:00");
-    dayPlanTitle.textContent = `${DAY_NAMES_FULL[(d.getDay() + 6) % 7]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`;
+    dayPlanTitle.textContent = fmtPlanDay(selectedDate);
     const myIds = loadMyPlanIds();
     const entries = Object.values(planCache)
       .filter((p) => p.date === selectedDate)
@@ -517,8 +525,9 @@
       btnAddPlan.disabled = true;
       try {
         await NtfyClient.publish(topic, {
-          title: `📅 ${name} prévoit d'aller à la salle (${planStart.value}-${planEnd.value})`,
-          body: JSON.stringify({ type: "plan", id, name, date: selectedDate, start: planStart.value, end: planEnd.value, note, time }),
+          title: `📅 ${name} prévoit d'aller à la salle`,
+          message: `${fmtPlanDay(selectedDate)}, de ${planStart.value} à ${planEnd.value}.${note ? ` (${note})` : ""}`,
+          data: { type: "plan", id, name, date: selectedDate, start: planStart.value, end: planEnd.value, note, time },
         });
         rememberMyPlanId(id);
         planNote.value = "";
@@ -540,6 +549,7 @@
   async function deletePlan(id) {
     const ok = await confirmDialog("Annuler cette prévision ?");
     if (!ok) return;
+    const entry = planCache[id];
     delete planCache[id];
     savePlanCache(planCache);
     renderCalendar();
@@ -547,7 +557,10 @@
     try {
       await NtfyClient.publish(topic, {
         title: `📅 Prévision annulée`,
-        body: JSON.stringify({ type: "plan_cancel", id }),
+        message: entry
+          ? `${entry.name} ne viendra finalement pas ${fmtPlanDay(entry.date).toLowerCase()} (${entry.start}–${entry.end}).`
+          : "Une prévision a été annulée.",
+        data: { type: "plan_cancel", id },
       });
     } catch (e) {
       console.warn("Annonce d'annulation du planning impossible", e);

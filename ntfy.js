@@ -17,15 +17,23 @@ const NtfyClient = (() => {
     return `=?UTF-8?B?${btoa(binary)}?=`;
   }
 
-  async function publish(topic, { title, body, delaySeconds, sequenceId } = {}) {
+  // Lien ouvert quand on touche la notification. Il transporte aussi, après
+  // "#ev=", l'événement applicatif en JSON : ainsi le texte affiché dans la
+  // notification reste une phrase lisible, et ce champ (jamais affiché) est
+  // relu par fetchEvents via l'historique ntfy.
+  const APP_URL = `${location.origin}${location.pathname}`;
+
+  async function publish(topic, { title, message, data, priority, delaySeconds, sequenceId } = {}) {
     const headers = { "Content-Type": "text/plain; charset=utf-8" };
     if (title) headers["Title"] = encodeHeaderValue(title);
+    if (priority) headers["Priority"] = String(priority);
+    if (data) headers["Click"] = `${APP_URL}#ev=${encodeURIComponent(JSON.stringify(data))}`;
     if (delaySeconds) headers["Delay"] = `${Math.max(10, Math.round(delaySeconds))}s`;
     const path = sequenceId ? `/${encodeURIComponent(sequenceId)}` : "";
     const res = await fetch(topicUrl(topic, path), {
       method: "POST",
       headers,
-      body: body ?? "",
+      body: message ?? "",
     });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -49,6 +57,20 @@ const NtfyClient = (() => {
     }
   }
 
+  function parseEventData(outer) {
+    const marker = "#ev=";
+    if (outer.click && outer.click.includes(marker)) {
+      return JSON.parse(decodeURIComponent(outer.click.slice(outer.click.indexOf(marker) + marker.length)));
+    }
+    // Anciens messages : l'événement JSON était dans le texte lui-même.
+    if (outer.message && outer.message.startsWith("{")) return JSON.parse(outer.message);
+    return null;
+  }
+
+  function fmtHour(ts) {
+    return new Date(ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+
   // Récupère l'historique récent du topic et renvoie les événements applicatifs
   // (nos objets JSON {type, id, name, until}), triés du plus ancien au plus récent.
   async function fetchEvents(topic, lookbackHours = 6) {
@@ -65,8 +87,8 @@ const NtfyClient = (() => {
     for (const line of lines) {
       try {
         const outer = JSON.parse(line);
-        if (!outer.message) continue;
-        const inner = JSON.parse(outer.message);
+        const inner = parseEventData(outer);
+        if (!inner) continue;
         inner._time = (outer.time || 0) * 1000;
         events.push(inner);
       } catch (e) {
@@ -100,8 +122,10 @@ const NtfyClient = (() => {
     // 1) Annonce immédiate : si elle échoue, rien n'a été publié, l'appelant
     // peut considérer que le verrouillage n'a pas eu lieu du tout.
     await publish(topic, {
-      title: `🔒 ${name} utilise le badge`,
-      body: JSON.stringify({ type: "lock", id, name, until }),
+      title: `🔒 Le QR code vient d'être utilisé`,
+      message: `${name} vient d'entrer. Prochaine entrée possible à ${fmtHour(until)}.`,
+      data: { type: "lock", id, name, until },
+      priority: 4,
     });
 
     // 2) Notification différée "libre" : uniquement "best effort". Si elle
@@ -114,7 +138,9 @@ const NtfyClient = (() => {
       const delaySeconds = Math.round((until - Date.now()) / 1000);
       await publish(topic, {
         title: `🔓 C'est libre !`,
-        body: JSON.stringify({ type: "free", id }),
+        message: `Le QR code est de nouveau disponible, tu peux y aller.`,
+        data: { type: "free", id },
+        priority: 4,
         delaySeconds,
         sequenceId: id,
       });
@@ -128,8 +154,10 @@ const NtfyClient = (() => {
   async function cancel(topic, id, name) {
     await cancelScheduled(topic, id);
     await publish(topic, {
-      title: `↩️ Annulé`,
-      body: JSON.stringify({ type: "free", id }),
+      title: `↩️ Utilisation annulée`,
+      message: `${name || "Quelqu'un"} a annulé : le QR code est de nouveau libre.`,
+      data: { type: "free", id },
+      priority: 4,
     });
   }
 

@@ -103,7 +103,7 @@ const NtfyClient = (() => {
   // des événements. Un verrou expiré (until dépassé) compte comme libre, même
   // si aucun événement "free" explicite n'est encore arrivé.
   async function getStatus(topic) {
-    const events = await fetchEvents(topic);
+    const events = await fetchEvents(topic, 12);
     let active = null;
     for (const ev of events) {
       if (ev.type === "lock") {
@@ -113,16 +113,21 @@ const NtfyClient = (() => {
       }
     }
     if (active && active.until > Date.now()) {
-      return { locked: true, name: active.name, until: active.until, id: active.id };
+      return { locked: true, name: active.name, until: active.until, id: active.id, events };
     }
-    return { locked: false };
+    return { locked: false, events };
   }
 
-  async function lock(topic, { id, name, until, inv }) {
+  async function lock(topic, { id, name, until, inv, gid, bans }) {
     // 1) Annonce immédiate : si elle échoue, rien n'a été publié, l'appelant
     // peut considérer que le verrouillage n'a pas eu lieu du tout.
     const data = { type: "lock", id, name, until };
     if (inv) data.inv = inv; // entrée via un lien à usage unique
+    if (gid) data.gid = gid; // lien personnel (permet au propriétaire de savoir qui, et de bannir)
+    // Chaque entrée retransmet la liste des personnes bannies : ntfy.sh
+    // n'oublie rien avant ~12 h, ainsi un banni qui ouvre l'appli plus tard
+    // l'apprend quand même tant que quelqu'un a utilisé le badge entre-temps.
+    if (bans && bans.length) data.bans = bans;
     await publish(topic, {
       title: inv ? `🎟️ Lien à usage unique utilisé` : `🔒 Le QR code vient d'être utilisé`,
       message: inv

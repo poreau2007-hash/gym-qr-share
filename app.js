@@ -15,12 +15,19 @@
     notifyDismissed: "gymqr.notifyDismissed",
     onceSession: "gymqr.onceSession",
     usedInvites: "gymqr.usedInvites",
+    people: "gymqr.people", // propriétaire : personnes ayant un lien personnel
+    sharedGid: "gymqr.sharedGid", // invité : identifiant de son lien personnel
+    sharedName: "gymqr.sharedName", // invité : prénom fixé par son lien
+    bannedIds: "gymqr.bannedIds", // identifiants bannis connus (relayés à chaque entrée)
+    joined: "gymqr.joined", // invité : lien personnel déjà signalé comme activé
+    bansPublishedAt: "gymqr.bansPublishedAt",
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
   const FIFTEEN_MIN_MS = 15 * 60 * 1000;
   const GUEST_SHOW_MS = 2 * 60 * 1000; // durée d'affichage du QR pour un invité
   const ONCE_LINK_TTL_MS = 24 * 60 * 60 * 1000; // validité d'un lien à usage unique
+  const BANS_REPUBLISH_MS = 9 * 60 * 60 * 1000; // ntfy.sh oublie après ~12 h
   const POLL_INTERVAL_MS = 20000;
 
   // ---------- Éléments ----------
@@ -88,11 +95,16 @@
   const btnOnceNative = el("btnOnceNative");
   const btnOnceWhatsapp = el("btnOnceWhatsapp");
   const btnOnceCopy = el("btnOnceCopy");
+  const tabBtnAccess = el("tabBtnAccess");
+  const personNameInput = el("personName");
+  const shareFor = el("shareFor");
+  const peopleList = el("peopleList");
+  const bannedCard = el("bannedCard");
 
   // Onglets
   const tabBar = el("tabBar");
   const tabBtnInvite = el("tabBtnInvite");
-  const tabPanels = { badge: el("tabBadge"), planning: el("tabPlanning"), invite: el("tabInvite") };
+  const tabPanels = { badge: el("tabBadge"), planning: el("tabPlanning"), invite: el("tabInvite"), access: el("tabAccess") };
 
   // Planning
   const planStart = el("planStart");
@@ -134,6 +146,9 @@
   let oneTime = null; // lien à usage unique : {inv, exp, name} (mode invité restreint)
   let onceRemoteUsed = false; // l'historique ntfy montre que ce lien a déjà servi
   let sessionKey = LS.session;
+  let myGid = null; // invité avec lien personnel : son identifiant
+  let fixedName = ""; // prénom imposé par le lien (personnel ou usage unique)
+  let isBanned = false;
   let topic = null;
   let qrDataUrl = null;
   let myName = "";
@@ -253,7 +268,10 @@
     const ch = params.get("ch");
     if (!qr || !ch) return null;
     const inv = params.get("inv");
-    if (inv) return { qr, ch, inv, exp: Number(params.get("exp")) || 0, n: (params.get("n") || "").slice(0, 30) };
+    const n = (params.get("n") || "").slice(0, 30);
+    if (inv) return { qr, ch, inv, exp: Number(params.get("exp")) || 0, n };
+    const g = params.get("g");
+    if (g) return { qr, ch, g, n };
     return { qr, ch };
   }
 
@@ -269,12 +287,24 @@
         : null;
     const effectiveShared = shared || (savedShared && savedShared.ch && savedShared.qr ? savedShared : null);
 
-    if (shared && shared.inv) {
+    const savedGid = localStorage.getItem(LS.sharedGid);
+    const bannedGuest =
+      !shared && !hasOwnerSetup && !effectiveShared && !!savedGid && loadBannedIds().includes(savedGid);
+
+    if (bannedGuest) {
+      // Invité banni qui relance l'appli : le QR a déjà été effacé.
+      mode = "guest";
+      topic = localStorage.getItem(LS.sharedTopic);
+      myGid = savedGid;
+      btnSettings.classList.add("hidden");
+      isBanned = true;
+    } else if (shared && shared.inv) {
       // Lien à usage unique : mode invité restreint, rien n'est mémorisé
       // (pas de canal enregistré, pas d'URL nettoyée : un rechargement doit
       // retomber sur le même lien, qui sera alors refusé s'il a servi).
       mode = "guest";
       oneTime = { inv: shared.inv, exp: shared.exp, name: shared.n };
+      fixedName = shared.n;
       sessionKey = LS.onceSession;
       localSession = loadSession();
       if (localSession && localSession.inv !== oneTime.inv) saveSession(null);
@@ -315,20 +345,44 @@
         // installation sur l'écran d'accueil (qui perd le lien d'origine).
         localStorage.setItem(LS.sharedTopic, topic);
         localStorage.setItem(LS.sharedImage, qrDataUrl);
+        if (shared.g) {
+          localStorage.setItem(LS.sharedGid, shared.g);
+          localStorage.setItem(LS.sharedName, shared.n || "");
+        } else {
+          localStorage.removeItem(LS.sharedGid);
+          localStorage.removeItem(LS.sharedName);
+        }
         if (history.replaceState) {
           history.replaceState(null, "", location.pathname + location.search);
         }
       }
       btnSettings.classList.add("hidden");
-      guestNameSection.classList.remove("hidden");
-      guestNameInput.value = localStorage.getItem(LS.guestName) || "";
-      guestNameInput.addEventListener("input", () => {
-        localStorage.setItem(LS.guestName, guestNameInput.value.trim());
-        refreshButtonState();
-      });
+      myGid = localStorage.getItem(LS.sharedGid);
+      fixedName = myGid ? localStorage.getItem(LS.sharedName) || "" : "";
+      if (!fixedName) {
+        guestNameSection.classList.remove("hidden");
+        guestNameInput.value = localStorage.getItem(LS.guestName) || "";
+        guestNameInput.addEventListener("input", () => {
+          localStorage.setItem(LS.guestName, guestNameInput.value.trim());
+          refreshButtonState();
+        });
+      }
       mainPanel.classList.remove("hidden");
       qrImage.src = qrDataUrl;
       btnUse.textContent = "Afficher le code";
+      if (myGid && loadBannedIds().includes(myGid)) {
+        applyBan();
+      } else if (myGid && localStorage.getItem(LS.joined) !== myGid) {
+        // Prévient le propriétaire que le lien a été ouvert (notification discrète).
+        NtfyClient.publish(topic, {
+          title: `👋 ${fixedName || "Quelqu'un"} a activé son accès`,
+          message: `${fixedName || "Quelqu'un"} a ouvert son lien personnel : il/elle a maintenant le QR code.`,
+          data: { type: "join", gid: myGid, name: fixedName },
+          priority: 2,
+        })
+          .then(() => localStorage.setItem(LS.joined, myGid))
+          .catch(() => {});
+      }
       updateNtfyLinks();
     } else {
       mode = "owner";
@@ -355,12 +409,15 @@
       }
 
       tabBtnInvite.classList.remove("hidden");
+      tabBtnAccess.classList.remove("hidden");
       guestQrDataUrl = localStorage.getItem(LS.guestImage);
       wireInviteTab();
 
       wireOwnerSetup();
       wireSettings();
       wireOnceShare();
+      wireAccessTab();
+      renderPeople();
     }
 
     wireTabs();
@@ -368,7 +425,7 @@
     wireMainActions();
     wireFullscreen();
     wirePrivacy();
-    if (oneTime) {
+    if (oneTime || isBanned) {
       notifyPrompt.classList.add("hidden");
       notifyPromptCollapsed.classList.add("hidden");
     } else {
@@ -456,6 +513,7 @@
       Object.entries(tabPanels).forEach(([name, panel]) => panel.classList.toggle("hidden", name !== tab));
       if (tab === "planning") refreshPlans();
       if (tab === "invite") refreshInviteTab();
+      if (tab === "access") renderPeople();
     });
   }
 
@@ -1012,19 +1070,25 @@
         showToast("Enregistre d'abord ton QR code.");
         return;
       }
-      const link = buildShareLink();
-      shareLink.value = link;
-      shareResult.classList.remove("hidden");
-      btnNativeShare.classList.toggle("hidden", !navigator.share);
-      if (link.length > 45000) {
-        showToast("Attention : le lien est très long (capture trop complexe). Recadre la capture sur juste le QR code et recommence.", 6000);
+      const name = personNameInput.value.trim();
+      if (!name) {
+        showToast("Indique le prénom de la personne.");
+        personNameInput.focus();
+        return;
       }
+      const people = loadPeople();
+      const gid = NtfyClient.randomId();
+      people[gid] = { name, created: Date.now() };
+      savePeople(people);
+      personNameInput.value = "";
+      showPersonLink(gid);
+      renderPeople();
     });
 
     btnCopyShare.addEventListener("click", () => copyText(shareLink.value, "Lien copié."));
 
     btnShareWhatsapp.addEventListener("click", () => {
-      const msg = `Voici le badge pour la salle de sport (valable 3h après utilisation) :\n${shareLink.value}`;
+      const msg = `Voici ton accès personnel au badge de la salle de sport (ne le transfère pas, il est à ton nom) :\n${shareLink.value}`;
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank");
     });
 
@@ -1083,9 +1147,222 @@
     );
   }
 
-  function buildShareLink() {
+  function buildShareLink(gid, name) {
     const base = `${location.origin}${location.pathname}`;
-    return `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}`;
+    return (
+      `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
+      `&g=${encodeURIComponent(gid)}&n=${encodeURIComponent(name)}`
+    );
+  }
+
+  function showPersonLink(gid) {
+    const p = loadPeople()[gid];
+    if (!p) return;
+    const link = buildShareLink(gid, p.name);
+    shareLink.value = link;
+    shareResult.dataset.gid = gid;
+    shareFor.textContent = `Lien personnel de ${p.name} (à n'envoyer qu'à cette personne) :`;
+    shareResult.classList.remove("hidden");
+    btnNativeShare.classList.toggle("hidden", !navigator.share);
+    shareResult.scrollIntoView({ block: "nearest" });
+    if (link.length > 45000) {
+      showToast("Attention : le lien est très long (capture trop complexe). Recadre la capture sur juste le QR code et recommence.", 6000);
+    }
+  }
+
+  // ---------- Accès : personnes, bannissement ----------
+  function loadPeople() {
+    try {
+      return JSON.parse(localStorage.getItem(LS.people) || "{}");
+    } catch (e) {
+      return {};
+    }
+  }
+  function savePeople(p) {
+    localStorage.setItem(LS.people, JSON.stringify(p));
+  }
+  function loadBannedIds() {
+    try {
+      return JSON.parse(localStorage.getItem(LS.bannedIds) || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+  function addBannedIds(ids) {
+    const cur = loadBannedIds();
+    const fresh = ids.filter((id) => id && !cur.includes(id));
+    if (!fresh.length) return false;
+    localStorage.setItem(LS.bannedIds, JSON.stringify(cur.concat(fresh).slice(-200)));
+    return true;
+  }
+
+  // Lit les événements récents : bannissements (et, pour le propriétaire,
+  // activations / dernières entrées de chaque personne).
+  function processAccessEvents(events) {
+    if (!events) return;
+    const banned = [];
+    for (const ev of events) {
+      if (ev.type === "ban" && ev.gid) banned.push(ev.gid);
+      if (ev.type === "bans" && Array.isArray(ev.ids)) banned.push(...ev.ids);
+      if (Array.isArray(ev.bans)) banned.push(...ev.bans);
+    }
+    addBannedIds(banned);
+
+    if (mode === "owner") {
+      const people = loadPeople();
+      const bannedNow = loadBannedIds();
+      let changed = false;
+      for (const ev of events) {
+        const p = ev.gid && people[ev.gid];
+        if (!p) continue;
+        if (ev.type === "join" && !p.joinedAt) {
+          p.joinedAt = ev._time;
+          changed = true;
+        }
+        if (ev.type === "lock" && (!p.lastUse || ev._time > p.lastUse)) {
+          p.lastUse = ev._time;
+          changed = true;
+        }
+      }
+      for (const gid of Object.keys(people)) {
+        if (bannedNow.includes(gid) && !people[gid].banned) {
+          people[gid].banned = Date.now();
+          changed = true;
+        }
+      }
+      if (changed) {
+        savePeople(people);
+        if (!tabPanels.access.classList.contains("hidden")) renderPeople();
+      }
+      maybeRepublishBans();
+    } else if (myGid && !isBanned && loadBannedIds().includes(myGid)) {
+      applyBan();
+    }
+  }
+
+  // ntfy.sh oublie les messages après ~12 h : le propriétaire rediffuse
+  // discrètement la liste des bannis quand elle n'a pas circulé depuis 9 h.
+  function maybeRepublishBans() {
+    const ids = loadBannedIds();
+    if (!ids.length) return;
+    const last = Number(localStorage.getItem(LS.bansPublishedAt) || 0);
+    if (Date.now() - last < BANS_REPUBLISH_MS) return;
+    localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
+    NtfyClient.publish(topic, {
+      title: "🛡️ Accès mis à jour",
+      message: "Mise à jour automatique de la liste des accès. Rien à faire.",
+      data: { type: "bans", ids },
+      priority: 1,
+    }).catch(() => localStorage.removeItem(LS.bansPublishedAt));
+  }
+
+  // Côté invité banni : on efface le QR de l'appareil et on bloque tout.
+  function applyBan() {
+    isBanned = true;
+    localStorage.removeItem(LS.sharedImage);
+    qrDataUrl = null;
+    qrImage.removeAttribute("src");
+    qrFullImage.removeAttribute("src");
+    saveSession(null);
+    closeQrFull();
+    updateWakeLock(false);
+    bannedCard.classList.remove("hidden");
+    mainPanel.classList.add("hidden");
+    tabBar.classList.add("hidden");
+    notifyPrompt.classList.add("hidden");
+    notifyPromptCollapsed.classList.add("hidden");
+    Object.entries(tabPanels).forEach(([name, panel]) => panel.classList.toggle("hidden", name !== "badge"));
+    guestNameSection.classList.add("hidden");
+    statusBanner.className = "status status--locked-other";
+    statusBanner.innerHTML = `<div class="status__text">⛔ Accès retiré</div>`;
+  }
+
+  async function banPerson(gid) {
+    const people = loadPeople();
+    const p = people[gid];
+    if (!p) return;
+    const ok = await confirmDialog(
+      `Bannir ${p.name} ? Son appli effacera le QR code et ne pourra plus l'afficher. Pour lui redonner l'accès, il faudra lui créer un nouveau lien.`
+    );
+    if (!ok) return;
+    addBannedIds([gid]);
+    if (shareResult.dataset.gid === gid) shareResult.classList.add("hidden");
+    try {
+      await NtfyClient.publish(topic, {
+        title: "🚫 Accès retiré",
+        message: `L'accès de ${p.name} au QR code a été retiré.`,
+        data: { type: "ban", gid, name: p.name, bans: loadBannedIds() },
+        priority: 2,
+      });
+      localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
+      p.banned = Date.now();
+      savePeople(people);
+      showToast(`${p.name} est banni(e).`);
+    } catch (e) {
+      console.error(e);
+      // Gardé en local : la liste sera rediffusée à la prochaine entrée.
+      localStorage.removeItem(LS.bansPublishedAt);
+      p.banned = Date.now();
+      savePeople(people);
+      showToast("Banni sur ton appli, mais l'annonce n'est pas partie (réseau). Elle repartira automatiquement.", 5000);
+    }
+    renderPeople();
+  }
+
+  function removePerson(gid) {
+    const people = loadPeople();
+    delete people[gid];
+    savePeople(people);
+    renderPeople();
+  }
+
+  function fmtShort(ts) {
+    const d = new Date(ts);
+    return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} à ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderPeople() {
+    const people = loadPeople();
+    const ids = Object.keys(people).sort((a, b) => {
+      const pa = people[a], pb = people[b];
+      if (!!pa.banned !== !!pb.banned) return pa.banned ? 1 : -1;
+      return pa.name.localeCompare(pb.name, "fr");
+    });
+    if (!ids.length) {
+      peopleList.innerHTML = `<li class="muted">Personne pour l'instant. Crée un lien personnel ci-dessus.</li>`;
+      return;
+    }
+    peopleList.innerHTML = ids
+      .map((gid) => {
+        const p = people[gid];
+        let status;
+        if (p.banned) status = `🚫 Banni(e) le ${fmtShort(p.banned)}`;
+        else if (p.lastUse) status = `✅ Dernière entrée le ${fmtShort(p.lastUse)}`;
+        else if (p.joinedAt) status = `✅ Lien ouvert le ${fmtShort(p.joinedAt)}`;
+        else status = `⏳ Lien créé le ${fmtShort(p.created)}, pas encore ouvert`;
+        const actions = p.banned
+          ? `<button class="btn btn--small btn--ghost" data-act="remove" data-gid="${escapeHtml(gid)}">Retirer de la liste</button>`
+          : `<button class="btn btn--small" data-act="link" data-gid="${escapeHtml(gid)}">🔗 Lien</button>` +
+            `<button class="btn btn--small btn--danger" data-act="ban" data-gid="${escapeHtml(gid)}">🚫 Bannir</button>`;
+        return (
+          `<li class="person${p.banned ? " person--banned" : ""}" data-gid="${escapeHtml(gid)}">` +
+          `<span class="person__dot" style="background:${colorForName(p.name)}"></span>` +
+          `<div class="person__main"><strong>${escapeHtml(p.name)}</strong><span class="person__status">${status}</span></div>` +
+          `<div class="person__actions">${actions}</div></li>`
+        );
+      })
+      .join("");
+  }
+
+  function wireAccessTab() {
+    peopleList.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (!btn) return;
+      const gid = btn.dataset.gid;
+      if (btn.dataset.act === "link") showPersonLink(gid);
+      else if (btn.dataset.act === "ban") banPerson(gid);
+      else if (btn.dataset.act === "remove") removePerson(gid);
+    });
   }
 
   function copyText(text, okMsg) {
@@ -1109,8 +1386,10 @@
   async function pollAndRender() {
     try {
       currentStatus = await NtfyClient.getStatus(topic);
+      processAccessEvents(currentStatus.events);
     } catch (e) {
       console.error(e);
+      if (isBanned) return;
       statusBanner.className = "status status--loading";
       const msg =
         e.status === 429
@@ -1163,6 +1442,10 @@
   }
 
   function render() {
+    if (isBanned) {
+      applyBan();
+      return;
+    }
     const isMine = currentStatus.locked && localSession && currentStatus.id === localSession.id;
     const refusal = !isMine ? onceRefusal() : null;
 
@@ -1340,7 +1623,7 @@
       btnUse.disabled = true;
       return;
     }
-    if (oneTime && oneTime.name) {
+    if (fixedName) {
       btnUse.disabled = false;
     } else if (mode === "guest") {
       btnUse.disabled = !guestNameInput.value.trim();
@@ -1369,8 +1652,8 @@
   }
 
   async function onUse() {
-    const name =
-      oneTime && oneTime.name ? oneTime.name : mode === "guest" ? guestNameInput.value.trim() : myName;
+    if (isBanned) return;
+    const name = fixedName || (mode === "guest" ? guestNameInput.value.trim() : myName);
     if (!name) {
       showToast("Indique ton prénom d'abord.");
       return;
@@ -1391,6 +1674,8 @@
     try {
       const fresh = await NtfyClient.getStatus(topic);
       currentStatus = fresh;
+      processAccessEvents(fresh.events);
+      if (isBanned) return;
       if (fresh.locked) {
         render();
         showToast(`Trop tard, ${fresh.name} vient de le prendre.`);
@@ -1406,7 +1691,15 @@
       hint.textContent = "Publication de la notification…";
       const id = NtfyClient.randomId();
       const until = Date.now() + THREE_HOURS_MS;
-      const result = await NtfyClient.lock(topic, { id, name, until, inv: oneTime ? oneTime.inv : undefined });
+      const result = await NtfyClient.lock(topic, {
+        id,
+        name,
+        until,
+        inv: oneTime ? oneTime.inv : undefined,
+        gid: myGid || undefined,
+        bans: loadBannedIds(),
+      });
+      if (mode === "owner" && loadBannedIds().length) localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
       if (oneTime) markInviteUsed(oneTime.inv);
       // Dès que la 1ère annonce est partie, on considère que c'est verrouillé
       // chez nous aussi (même si la notif différée "libre" a échoué) : sinon

@@ -25,6 +25,7 @@
     <button class="tab-btn active" data-tab="badge">🔑 Badge</button>
     <button class="tab-btn" data-tab="planning">📅 Planning</button>
     <button id="tabBtnInvite" class="tab-btn hidden" data-tab="invite">👥 Invité</button>
+    <button id="tabBtnAccess" class="tab-btn hidden" data-tab="access">🛡️ Accès</button>
   </nav>
 
   <main id="main">
@@ -39,6 +40,9 @@
       <!-- Lien à usage unique : explication / refus -->
       <section id="onceInfo" class="card once-card hidden">
         <p id="onceInfoText"></p>
+      </section>
+      <section id="bannedCard" class="card once-card once-card--refused hidden">
+        <p>⛔ <strong>Le propriétaire t'a retiré l'accès.</strong> Le QR code a été effacé de cet appareil.</p>
       </section>
       <section id="onceRefused" class="card once-card once-card--refused hidden">
         <p id="onceRefusedText"></p>
@@ -178,6 +182,47 @@
       </section>
     </div>
 
+    <!-- Onglet Accès (propriétaire) : liens personnels, liste des personnes, bannir -->
+    <div id="tabAccess" class="tab-panel hidden">
+      <section class="card">
+        <h2>➕ Donner l'accès à quelqu'un</h2>
+        <p class="muted">Chaque personne reçoit <strong>son propre lien</strong>, avec le QR déjà dedans : elle n'a rien à télécharger. Son prénom est fixé par le lien (impossible de se faire passer pour un autre) et tu peux la <strong>bannir</strong> à tout moment.</p>
+        <input id="personName" type="text" placeholder="Prénom (ex. Papa)" maxlength="30" />
+        <button id="btnShare" class="btn btn--primary">🔗 Créer son lien personnel</button>
+        <div id="shareResult" class="share-result hidden">
+          <p id="shareFor" class="muted"></p>
+          <textarea id="shareLink" readonly rows="2"></textarea>
+          <div class="row">
+            <button id="btnNativeShare" class="btn btn--small hidden">Partager…</button>
+            <button id="btnShareWhatsapp" class="btn btn--small">WhatsApp</button>
+            <button id="btnCopyShare" class="btn btn--small">Copier le lien</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>👥 Personnes qui ont le QR</h2>
+        <ul id="peopleList" class="people-list"></ul>
+        <p class="muted people-note">Les liens envoyés avant cette version (sans prénom intégré) marchent toujours, mais ne peuvent pas être bannis : ils n'apparaissent pas ici.</p>
+      </section>
+
+      <section class="card">
+        <h2>🎟️ Lien à usage unique</h2>
+        <label for="onceName" class="sr-only">Prénom de l'ami</label>
+        <p class="muted">Le lien n'affiche le QR qu'une seule fois, pendant 2 minutes, puis ne marche plus. Il expire aussi au bout de 24 h s'il n'a pas servi. Tu reçois une notification quand il est utilisé.</p>
+        <input id="onceName" type="text" placeholder="Prénom de l'ami (ex. Julien)" maxlength="30" />
+        <button id="btnShareOnce" class="btn btn--primary">🎟️ Créer un lien à usage unique</button>
+        <div id="onceResult" class="share-result hidden">
+          <textarea id="onceLink" readonly rows="2"></textarea>
+          <div class="row">
+            <button id="btnOnceNative" class="btn btn--small hidden">Partager…</button>
+            <button id="btnOnceWhatsapp" class="btn btn--small">WhatsApp</button>
+            <button id="btnOnceCopy" class="btn btn--small">Copier le lien</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
   </main>
 
   <!-- Panneau réglages (propriétaire) -->
@@ -214,33 +259,7 @@
         <a id="btnNtfyWeb" class="btn btn--small btn--ghost" href="#" target="_blank" rel="noopener">🌐 Sans rien installer (voir les notifs dans le navigateur)</a>
       </div>
 
-      <div class="field">
-        <label>Partager l'accès</label>
-        <button id="btnShare" class="btn btn--primary">🔗 Générer le lien à partager</button>
-        <div id="shareResult" class="share-result hidden">
-          <textarea id="shareLink" readonly rows="2"></textarea>
-          <div class="row">
-            <button id="btnNativeShare" class="btn btn--small hidden">Partager…</button>
-            <button id="btnShareWhatsapp" class="btn btn--small">WhatsApp</button>
-            <button id="btnCopyShare" class="btn btn--small">Copier le lien</button>
-          </div>
-        </div>
-      </div>
 
-      <div class="field">
-        <label for="onceName">Lien à usage unique (pour un ami, une seule fois)</label>
-        <p class="muted">Le lien n'affiche le QR qu'une seule fois, pendant 2 minutes, puis ne marche plus. Il expire aussi au bout de 24 h s'il n'a pas servi. Tu reçois une notification quand il est utilisé.</p>
-        <input id="onceName" type="text" placeholder="Prénom de l'ami (ex. Julien)" maxlength="30" />
-        <button id="btnShareOnce" class="btn btn--primary">🎟️ Créer un lien à usage unique</button>
-        <div id="onceResult" class="share-result hidden">
-          <textarea id="onceLink" readonly rows="2"></textarea>
-          <div class="row">
-            <button id="btnOnceNative" class="btn btn--small hidden">Partager…</button>
-            <button id="btnOnceWhatsapp" class="btn btn--small">WhatsApp</button>
-            <button id="btnOnceCopy" class="btn btn--small">Copier le lien</button>
-          </div>
-        </div>
-      </div>
 
       <div class="field">
         <label>Historique récent</label>

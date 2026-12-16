@@ -105,12 +105,21 @@ sans elle, personne ne reçoit de notification en arrière-plan.
   (Il est possible que la notification "C'est libre" programmée arrive
   quand même 3h après par sécurité technique de ntfy — ce n'est pas gênant
   puisque l'état affiché dans l'app redevient correct tout de suite.)
-- **Partager** (dans ⚙️ Réglages) : génère un lien contenant ton QR code
-  (après le `#`, jamais transmis à un serveur) et le canal de
-  notifications. Envoyable par WhatsApp en un clic, ou copiable. La
-  personne qui l'ouvre n'a rien à installer : elle entre son prénom et
-  appuie sur le bouton pour afficher le code — et toi (et les autres
-  abonnés au canal ntfy) recevez la notification à ce moment-là.
+- **Onglet 🛡️ Accès** (propriétaire uniquement) : tape un prénom puis
+  « Créer son lien personnel ». Le lien contient ton QR code (après le `#`,
+  jamais transmis à un serveur), le canal de notifications et le prénom de
+  la personne. Envoyable par WhatsApp en un clic, ou copiable. La personne
+  qui l'ouvre n'a rien à télécharger ni à saisir : le QR est déjà dedans,
+  elle appuie juste sur « Afficher le code ». Tu reçois une notification
+  discrète quand elle ouvre son lien, puis à chaque entrée.
+- **Liste des personnes** (même onglet) : pour chacune, lien pas encore
+  ouvert / ouvert le… / dernière entrée le…, avec les boutons « 🔗 Lien »
+  (le renvoyer) et « 🚫 Bannir ». Bannir efface le QR de son téléphone et
+  bloque l'appli dès qu'elle se connecte. La liste des bannis est relayée
+  à chaque entrée et rediffusée automatiquement par ton appli (ntfy.sh
+  oublie les messages après ~12 h). Pour redonner l'accès : nouveau lien.
+  Les anciens liens sans prénom marchent toujours mais ne sont pas dans la
+  liste et ne peuvent pas être bannis.
 
 ### Onglet 📅 Planning
 
@@ -144,7 +153,7 @@ la fenêtre.
 - **Filigrane** : le prénom de la personne qui affiche le QR, avec la date et l'heure à la seconde, est écrit au-dessus et en dessous du code (jamais dessus, il reste scannable). Une capture d'écran qui circule montre qui l'a faite et quand.
 - **Masqué en arrière-plan** : dès qu'on quitte l'appli (aperçu des applis récentes, changement d'appli), le QR disparaît ; il revient quand on revient.
 - **2 minutes pour les invités** : avec le lien de partage, le QR se masque tout seul après 2 minutes (bouton « Réafficher » possible). Le propriétaire n'est pas limité.
-- **Lien à usage unique** (Réglages → « Créer un lien à usage unique ») : pour un ami ponctuel. Le QR ne s'affiche qu'une fois, pendant 2 minutes, après confirmation ; le lien est ensuite refusé, y compris sur un autre téléphone. Il expire au bout de 24 h s'il n'a pas servi. Tu reçois une notification « 🎟️ Lien à usage unique utilisé ».
+- **Lien à usage unique** (onglet Accès → « Créer un lien à usage unique ») : pour un ami ponctuel. Le QR ne s'affiche qu'une fois, pendant 2 minutes, après confirmation ; le lien est ensuite refusé, y compris sur un autre téléphone. Il expire au bout de 24 h s'il n'a pas servi. Tu reçois une notification « 🎟️ Lien à usage unique utilisé ».
 
 Limites : une appli web ne peut pas bloquer les captures d'écran (seules les applis natives, comme les banques, le peuvent). Ces protections dissuadent un ami normal, pas quelqu'un qui décortique le lien. Le refus « déjà utilisé » sur un autre téléphone repose sur l'historique ntfy.sh, gardé environ 12 h.
 
@@ -157,9 +166,12 @@ Limites : une appli web ne peut pas bloquer les captures d'écran (seules les ap
   réservation.
 - **Quota gratuit de ntfy.sh** : 250 messages par jour et par adresse IP,
   largement suffisant pour cet usage (quelques messages par utilisation).
-- **Régénérer le canal** (dans Réglages) invalide les anciens liens de
-  partage envoyés par WhatsApp — à faire uniquement si besoin (canal
-  compromis, par exemple).
+- **Régénérer le canal** (dans Réglages) coupe les notifications et le
+  suivi des anciens liens, mais ne retire pas le QR déjà reçu par
+  quelqu'un : pour ça, utilise « Bannir ». À faire uniquement si besoin.
+- **Bannir est une protection douce** : sans serveur, le QR voyage dans le
+  lien. Un ami normal est bloqué, mais quelqu'un qui a copié l'image du QR
+  avant d'être banni la garde.
 
 ## Fichiers du projet
 

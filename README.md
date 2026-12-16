@@ -139,6 +139,15 @@ principal (par toi ou quelqu'un à qui tu l'as prêté), avec un compte à
 rebours ; passé ce délai, utilise à nouveau le QR principal pour réactiver
 la fenêtre.
 
+## Protection du QR code
+
+- **Filigrane** : le prénom de la personne qui affiche le QR, avec la date et l'heure à la seconde, est écrit au-dessus et en dessous du code (jamais dessus, il reste scannable). Une capture d'écran qui circule montre qui l'a faite et quand.
+- **Masqué en arrière-plan** : dès qu'on quitte l'appli (aperçu des applis récentes, changement d'appli), le QR disparaît ; il revient quand on revient.
+- **2 minutes pour les invités** : avec le lien de partage, le QR se masque tout seul après 2 minutes (bouton « Réafficher » possible). Le propriétaire n'est pas limité.
+- **Lien à usage unique** (Réglages → « Créer un lien à usage unique ») : pour un ami ponctuel. Le QR ne s'affiche qu'une fois, pendant 2 minutes, après confirmation ; le lien est ensuite refusé, y compris sur un autre téléphone. Il expire au bout de 24 h s'il n'a pas servi. Tu reçois une notification « 🎟️ Lien à usage unique utilisé ».
+
+Limites : une appli web ne peut pas bloquer les captures d'écran (seules les applis natives, comme les banques, le peuvent). Ces protections dissuadent un ami normal, pas quelqu'un qui décortique le lien. Le refus « déjà utilisé » sur un autre téléphone repose sur l'historique ntfy.sh, gardé environ 12 h.
+
 ## Limites à connaître
 
 - **Pas de verrou "atomique"** : sans serveur, si deux personnes appuient

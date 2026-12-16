@@ -118,13 +118,17 @@ const NtfyClient = (() => {
     return { locked: false };
   }
 
-  async function lock(topic, { id, name, until }) {
+  async function lock(topic, { id, name, until, inv }) {
     // 1) Annonce immédiate : si elle échoue, rien n'a été publié, l'appelant
     // peut considérer que le verrouillage n'a pas eu lieu du tout.
+    const data = { type: "lock", id, name, until };
+    if (inv) data.inv = inv; // entrée via un lien à usage unique
     await publish(topic, {
-      title: `🔒 Le QR code vient d'être utilisé`,
-      message: `${name} vient d'entrer. Prochaine entrée possible à ${fmtHour(until)}.`,
-      data: { type: "lock", id, name, until },
+      title: inv ? `🎟️ Lien à usage unique utilisé` : `🔒 Le QR code vient d'être utilisé`,
+      message: inv
+        ? `${name} vient d'entrer avec ton lien à usage unique (il ne marche plus). Prochaine entrée possible à ${fmtHour(until)}.`
+        : `${name} vient d'entrer. Prochaine entrée possible à ${fmtHour(until)}.`,
+      data,
       priority: 4,
     });
 
@@ -161,6 +165,12 @@ const NtfyClient = (() => {
     });
   }
 
+  // Un lien à usage unique a-t-il déjà servi ? (ntfy garde ~12 h d'historique)
+  async function wasInviteUsed(topic, inv) {
+    const events = await fetchEvents(topic, 24);
+    return events.some((ev) => ev.type === "lock" && ev.inv === inv);
+  }
+
   // Petit historique des dernières utilisations (verrous), du plus récent au
   // plus ancien, pour affichage informatif dans les réglages.
   async function getHistory(topic, limit = 5) {
@@ -189,5 +199,5 @@ const NtfyClient = (() => {
     return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  return { getStatus, lock, cancel, getHistory, getPlanEvents, publish, randomTopic, randomId };
+  return { getStatus, lock, cancel, getHistory, getPlanEvents, wasInviteUsed, publish, randomTopic, randomId };
 })();

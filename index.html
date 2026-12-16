@@ -36,6 +36,14 @@
         <button id="btnRetry" class="btn btn--small btn--ghost hidden">Réessayer</button>
       </section>
 
+      <!-- Lien à usage unique : explication / refus -->
+      <section id="onceInfo" class="card once-card hidden">
+        <p id="onceInfoText"></p>
+      </section>
+      <section id="onceRefused" class="card once-card once-card--refused hidden">
+        <p id="onceRefusedText"></p>
+      </section>
+
       <!-- Mode invité : demande du prénom avant toute action -->
       <section id="guestNameSection" class="card hidden">
         <label for="guestName">Ton prénom (affiché dans la notification)</label>
@@ -71,7 +79,15 @@
       <section id="mainPanel" class="card hidden">
         <div id="qrWrap" class="qr-wrap hidden">
           <button id="btnFullscreen" class="qr-fullscreen-btn" type="button" aria-label="Plein écran">⛶ Plein écran</button>
+          <div id="qrMarkTop" class="qr-mark qr-mark--top"></div>
           <img id="qrImage" alt="QR code de l'abonnement" />
+          <div id="qrMarkBottom" class="qr-mark"></div>
+          <div id="qrTimer" class="qr-timer hidden"></div>
+        </div>
+
+        <div id="qrHiddenNote" class="qr-hidden-note hidden">
+          <p id="qrHiddenText"></p>
+          <button id="btnReshow" class="btn btn--small hidden" type="button">👁️ Réafficher 2 minutes</button>
         </div>
 
         <div id="countdownWrap" class="countdown hidden">
@@ -212,6 +228,21 @@
       </div>
 
       <div class="field">
+        <label for="onceName">Lien à usage unique (pour un ami, une seule fois)</label>
+        <p class="muted">Le lien n'affiche le QR qu'une seule fois, pendant 2 minutes, puis ne marche plus. Il expire aussi au bout de 24 h s'il n'a pas servi. Tu reçois une notification quand il est utilisé.</p>
+        <input id="onceName" type="text" placeholder="Prénom de l'ami (ex. Julien)" maxlength="30" />
+        <button id="btnShareOnce" class="btn btn--primary">🎟️ Créer un lien à usage unique</button>
+        <div id="onceResult" class="share-result hidden">
+          <textarea id="onceLink" readonly rows="2"></textarea>
+          <div class="row">
+            <button id="btnOnceNative" class="btn btn--small hidden">Partager…</button>
+            <button id="btnOnceWhatsapp" class="btn btn--small">WhatsApp</button>
+            <button id="btnOnceCopy" class="btn btn--small">Copier le lien</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
         <label>Historique récent</label>
         <ul id="historyList" class="history-list">
           <li class="muted">Chargement…</li>
@@ -235,7 +266,9 @@
 
   <!-- QR en plein écran : fond blanc sur tout l'écran, toucher pour fermer -->
   <div id="qrFull" class="qr-full hidden" role="dialog" aria-label="QR code en plein écran">
+    <div id="qrFullMarkTop" class="qr-mark qr-mark--full"></div>
     <img id="qrFullImage" alt="QR code" />
+    <div id="qrFullMarkBottom" class="qr-mark qr-mark--full"></div>
     <p class="qr-full__hint">Touche l'écran pour fermer</p>
   </div>
 </div>

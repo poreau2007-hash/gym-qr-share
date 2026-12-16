@@ -264,7 +264,7 @@ a.btn:visited { color: inherit; }
   gap: 16px;
 }
 .qr-full.hidden { display: none; }
-.qr-full img { width: min(94vw, 80vh); height: auto; }
+.qr-full img { width: min(94vw, 70vh); height: auto; }
 .qr-full__hint { color: #777; font-size: 0.8rem; margin: 0; }
 
 /* ---------- Planning : vue semaine ---------- */
@@ -467,3 +467,44 @@ a.btn:visited { color: inherit; }
   font-size: 0.9rem;
   z-index: 20;
 }
+
+/* ---------- Protections du QR ---------- */
+/* Filigrane : autour du QR, jamais dessus (il doit rester scannable). */
+.qr-mark {
+  color: #b3261e;
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1.3;
+  margin: 8px 0 0;
+  word-break: break-word;
+}
+.qr-mark--top {
+  text-align: left;
+  margin: 0 0 8px;
+  padding-right: 110px; /* laisse la place au bouton Plein écran */
+  min-height: 28px;
+  font-size: 1rem;
+}
+.qr-mark--full { font-size: 1.05rem; text-align: center; margin: 0; padding: 0 12px; }
+.qr-timer { color: #555; font-size: 0.8rem; margin-top: 6px; }
+.qr-hidden-note {
+  background: var(--panel-2, rgba(255, 255, 255, 0.06));
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  text-align: center;
+}
+.qr-hidden-note p { margin: 0 0 10px; }
+.qr-hidden-note p:last-child { margin-bottom: 0; }
+
+/* Appli en arrière-plan (aperçu des applis récentes) : QR masqué. */
+.privacy-hidden #qrImage,
+.privacy-hidden #qrFullImage,
+.privacy-hidden #inviteQrImage { visibility: hidden; }
+
+/* Lien à usage unique */
+.once-card { border: 1px solid rgba(247, 130, 31, 0.6); }
+.once-card p { margin: 0; line-height: 1.45; }
+.once-card--refused { border-color: var(--danger); }
+#onceName { margin-bottom: 10px; }
+#btnShareOnce { margin-bottom: 4px; }

@@ -13,10 +13,14 @@
     sharedTopic: "gymqr.sharedTopic",
     sharedImage: "gymqr.sharedImage",
     notifyDismissed: "gymqr.notifyDismissed",
+    onceSession: "gymqr.onceSession",
+    usedInvites: "gymqr.usedInvites",
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
   const FIFTEEN_MIN_MS = 15 * 60 * 1000;
+  const GUEST_SHOW_MS = 2 * 60 * 1000; // durée d'affichage du QR pour un invité
+  const ONCE_LINK_TTL_MS = 24 * 60 * 60 * 1000; // validité d'un lien à usage unique
   const POLL_INTERVAL_MS = 20000;
 
   // ---------- Éléments ----------
@@ -65,6 +69,25 @@
   const confirmYes = el("confirmYes");
   const confirmNo = el("confirmNo");
   const toast = el("toast");
+  const qrMarkTop = el("qrMarkTop");
+  const qrMarkBottom = el("qrMarkBottom");
+  const qrTimer = el("qrTimer");
+  const qrHiddenNote = el("qrHiddenNote");
+  const qrHiddenText = el("qrHiddenText");
+  const btnReshow = el("btnReshow");
+  const qrFullMarkTop = el("qrFullMarkTop");
+  const qrFullMarkBottom = el("qrFullMarkBottom");
+  const onceInfo = el("onceInfo");
+  const onceInfoText = el("onceInfoText");
+  const onceRefused = el("onceRefused");
+  const onceRefusedText = el("onceRefusedText");
+  const onceNameInput = el("onceName");
+  const btnShareOnce = el("btnShareOnce");
+  const onceResult = el("onceResult");
+  const onceLink = el("onceLink");
+  const btnOnceNative = el("btnOnceNative");
+  const btnOnceWhatsapp = el("btnOnceWhatsapp");
+  const btnOnceCopy = el("btnOnceCopy");
 
   // Onglets
   const tabBar = el("tabBar");
@@ -108,6 +131,9 @@
 
   // ---------- État ----------
   let mode = "owner"; // "owner" | "guest"
+  let oneTime = null; // lien à usage unique : {inv, exp, name} (mode invité restreint)
+  let onceRemoteUsed = false; // l'historique ntfy montre que ce lien a déjà servi
+  let sessionKey = LS.session;
   let topic = null;
   let qrDataUrl = null;
   let myName = "";
@@ -161,7 +187,7 @@
 
   function loadSession() {
     try {
-      const raw = localStorage.getItem(LS.session);
+      const raw = localStorage.getItem(sessionKey);
       if (!raw) return null;
       const s = JSON.parse(raw);
       if (s && s.until > Date.now() - 60000) return s; // garde une petite marge
@@ -172,8 +198,8 @@
   }
   function saveSession(s) {
     localSession = s;
-    if (s) localStorage.setItem(LS.session, JSON.stringify(s));
-    else localStorage.removeItem(LS.session);
+    if (s) localStorage.setItem(sessionKey, JSON.stringify(s));
+    else localStorage.removeItem(sessionKey);
   }
 
   // Fenêtre de confirmation maison (plus cohérente visuellement que
@@ -206,6 +232,10 @@
     const d = new Date(ts);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
+  function fmtDayTime(ts) {
+    const d = new Date(ts);
+    return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} à ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
   function fmtDuration(ms) {
     if (ms < 0) ms = 0;
     const totalSec = Math.floor(ms / 1000);
@@ -221,8 +251,10 @@
     const params = new URLSearchParams(location.hash.slice(1));
     const qr = params.get("qr");
     const ch = params.get("ch");
-    if (qr && ch) return { qr, ch };
-    return null;
+    if (!qr || !ch) return null;
+    const inv = params.get("inv");
+    if (inv) return { qr, ch, inv, exp: Number(params.get("exp")) || 0, n: (params.get("n") || "").slice(0, 30) };
+    return { qr, ch };
   }
 
   function init() {
@@ -237,7 +269,44 @@
         : null;
     const effectiveShared = shared || (savedShared && savedShared.ch && savedShared.qr ? savedShared : null);
 
-    if (effectiveShared) {
+    if (shared && shared.inv) {
+      // Lien à usage unique : mode invité restreint, rien n'est mémorisé
+      // (pas de canal enregistré, pas d'URL nettoyée : un rechargement doit
+      // retomber sur le même lien, qui sera alors refusé s'il a servi).
+      mode = "guest";
+      oneTime = { inv: shared.inv, exp: shared.exp, name: shared.n };
+      sessionKey = LS.onceSession;
+      localSession = loadSession();
+      if (localSession && localSession.inv !== oneTime.inv) saveSession(null);
+      topic = shared.ch;
+      qrDataUrl = shared.qr;
+      btnSettings.classList.add("hidden");
+      tabBar.classList.add("hidden");
+      mainPanel.classList.remove("hidden");
+      qrImage.src = qrDataUrl;
+      btnUse.textContent = "Afficher le code (une seule fois)";
+      if (!oneTime.name) {
+        guestNameSection.classList.remove("hidden");
+        guestNameInput.value = localStorage.getItem(LS.guestName) || "";
+        guestNameInput.addEventListener("input", () => {
+          localStorage.setItem(LS.guestName, guestNameInput.value.trim());
+          refreshButtonState();
+        });
+      }
+      onceInfoText.innerHTML =
+        `🎟️ <strong>Lien à usage unique${oneTime.name ? ` pour ${escapeHtml(oneTime.name)}` : ""}.</strong> ` +
+        `Le QR code ne s'affichera <strong>qu'une seule fois, pendant 2 minutes</strong>. ` +
+        `Appuie sur le bouton seulement quand tu es devant le lecteur de la salle.` +
+        (oneTime.exp ? `<br><span class="muted">Valable jusqu'au ${fmtDayTime(oneTime.exp)}.</span>` : "");
+      NtfyClient.wasInviteUsed(topic, oneTime.inv)
+        .then((used) => {
+          if (used) {
+            onceRemoteUsed = true;
+            render();
+          }
+        })
+        .catch(() => {});
+    } else if (effectiveShared) {
       mode = "guest";
       topic = effectiveShared.ch;
       qrDataUrl = effectiveShared.qr;
@@ -291,13 +360,20 @@
 
       wireOwnerSetup();
       wireSettings();
+      wireOnceShare();
     }
 
     wireTabs();
     wirePlanning();
     wireMainActions();
     wireFullscreen();
-    wireNotifyPrompt();
+    wirePrivacy();
+    if (oneTime) {
+      notifyPrompt.classList.add("hidden");
+      notifyPromptCollapsed.classList.add("hidden");
+    } else {
+      wireNotifyPrompt();
+    }
     startPolling();
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) pollAndRender();
@@ -870,7 +946,8 @@
           const start = new Date(ev._time);
           const date = `${String(start.getDate()).padStart(2, "0")}/${String(start.getMonth() + 1).padStart(2, "0")}`;
           const time = fmtClock(ev._time);
-          return `<li><strong>${escapeHtml(ev.name || "?")}</strong> — ${date} à ${time} → libre à ${fmtClock(ev.until)}</li>`;
+          const tag = ev.inv ? ` <span class="muted">(lien unique)</span>` : "";
+          return `<li><strong>${escapeHtml(ev.name || "?")}</strong>${tag} — ${date} à ${time} → libre à ${fmtClock(ev.until)}</li>`;
         })
         .join("");
     } catch (e) {
@@ -964,6 +1041,48 @@
     });
   }
 
+  function wireOnceShare() {
+    const onceMessage = () =>
+      `Voici un accès à la salle de sport, valable une seule fois (le QR s'affiche 2 minutes, ouvre-le seulement devant le lecteur). Il expire dans 24 h :\n${onceLink.value}`;
+
+    btnShareOnce.addEventListener("click", () => {
+      if (!qrDataUrl) {
+        showToast("Enregistre d'abord ton QR code.");
+        return;
+      }
+      const friend = onceNameInput.value.trim();
+      if (!friend) {
+        showToast("Indique le prénom de ton ami.");
+        onceNameInput.focus();
+        return;
+      }
+      onceLink.value = buildOnceLink(friend);
+      onceResult.classList.remove("hidden");
+      btnOnceNative.classList.toggle("hidden", !navigator.share);
+    });
+    btnOnceCopy.addEventListener("click", () => copyText(onceLink.value, "Lien à usage unique copié."));
+    btnOnceWhatsapp.addEventListener("click", () => {
+      window.open(`https://wa.me/?text=${encodeURIComponent(onceMessage())}`, "_blank");
+    });
+    btnOnceNative.addEventListener("click", async () => {
+      try {
+        await navigator.share({ title: "Accès salle (usage unique)", text: onceMessage() });
+      } catch (e) {
+        // partage annulé
+      }
+    });
+  }
+
+  function buildOnceLink(friend) {
+    const base = `${location.origin}${location.pathname}`;
+    const inv = NtfyClient.randomId();
+    const exp = Date.now() + ONCE_LINK_TTL_MS;
+    return (
+      `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
+      `&inv=${encodeURIComponent(inv)}&exp=${exp}&n=${encodeURIComponent(friend)}`
+    );
+  }
+
   function buildShareLink() {
     const base = `${location.origin}${location.pathname}`;
     return `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}`;
@@ -1007,10 +1126,66 @@
     if (!tabPanels.planning.classList.contains("hidden")) refreshPlans();
   }
 
+  // ---------- Lien à usage unique ----------
+  function usedInvites() {
+    try {
+      return JSON.parse(localStorage.getItem(LS.usedInvites) || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+  function markInviteUsed(inv) {
+    const list = usedInvites().filter((x) => x !== inv);
+    list.push(inv);
+    localStorage.setItem(LS.usedInvites, JSON.stringify(list.slice(-50)));
+  }
+  // Raison pour laquelle le lien unique est refusé (null = utilisable).
+  function onceRefusal() {
+    if (!oneTime) return null;
+    if (onceRemoteUsed || usedInvites().includes(oneTime.inv)) {
+      return "⛔ Ce lien à usage unique a déjà été utilisé : il ne fonctionne plus. Demande un nouveau lien si besoin.";
+    }
+    if (oneTime.exp && Date.now() > oneTime.exp) {
+      return "⛔ Ce lien à usage unique a expiré (valable 24 h). Demande un nouveau lien si besoin.";
+    }
+    return null;
+  }
+
+  // Moment où le QR a commencé à s'afficher pour cet invité (anciennes
+  // sessions sans shownAt : début de l'utilisation).
+  function shownAt() {
+    if (!localSession) return 0;
+    return localSession.shownAt || localSession.until - THREE_HOURS_MS;
+  }
+  // Un invité ne voit le QR que 2 minutes (le propriétaire n'est pas limité).
+  function guestDisplayOver() {
+    return mode === "guest" && !!localSession && Date.now() - shownAt() > GUEST_SHOW_MS;
+  }
+
   function render() {
     const isMine = currentStatus.locked && localSession && currentStatus.id === localSession.id;
+    const refusal = !isMine ? onceRefusal() : null;
 
-    if (!currentStatus.locked) {
+    if (oneTime) {
+      onceRefused.classList.toggle("hidden", !refusal);
+      onceRefusedText.textContent = refusal || "";
+      onceInfo.classList.toggle("hidden", !!refusal || !!isMine);
+      mainPanel.classList.toggle("hidden", !!refusal);
+      guestNameSection.classList.toggle("hidden", !!refusal || !!oneTime.name || !!isMine);
+    }
+    qrHiddenNote.classList.add("hidden");
+    qrTimer.classList.add("hidden");
+
+    if (refusal) {
+      qrWrap.classList.add("hidden");
+      countdownWrap.classList.add("hidden");
+      btnCancel.classList.add("hidden");
+      btnUse.classList.add("hidden");
+      hint.textContent = "";
+      updateWakeLock(false);
+      statusBanner.className = "status status--locked-other";
+      statusBanner.innerHTML = `<div class="status__text">⛔ Lien inutilisable</div>`;
+    } else if (!currentStatus.locked) {
       if (localSession) saveSession(null); // libéré ailleurs ou expiré naturellement
       statusBanner.className = "status status--free";
       statusBanner.innerHTML = `<div class="status__text">✅ Libre</div>`;
@@ -1024,12 +1199,22 @@
     } else if (isMine) {
       statusBanner.className = "status status--locked-mine";
       statusBanner.innerHTML = `<div class="status__text">🟡 Tu utilises le badge<span class="status__sub">Libre à ${fmtClock(currentStatus.until)}</span></div>`;
-      qrWrap.classList.remove("hidden");
+      const over = guestDisplayOver();
+      qrWrap.classList.toggle("hidden", over);
       countdownWrap.classList.remove("hidden");
       btnUse.classList.add("hidden");
       btnCancel.classList.remove("hidden");
       hint.textContent = "Une erreur ? Tu peux annuler.";
-      updateWakeLock(true);
+      if (over) {
+        qrHiddenNote.classList.remove("hidden");
+        btnReshow.classList.toggle("hidden", !!oneTime);
+        qrHiddenText.textContent = oneTime
+          ? "🔒 Le QR code a été affiché 2 minutes et ne peut plus être réaffiché : ce lien ne fonctionne plus."
+          : "🔒 QR code masqué automatiquement (affiché 2 minutes maximum).";
+      } else if (mode === "guest") {
+        qrTimer.classList.remove("hidden");
+      }
+      updateWakeLock(!over);
     } else {
       statusBanner.className = "status status--locked-other";
       statusBanner.innerHTML = `<div class="status__text">⚠️ Déjà utilisé par ${escapeHtml(currentStatus.name || "quelqu'un")}<span class="status__sub">Libre à ${fmtClock(currentStatus.until)}</span></div>`;
@@ -1041,7 +1226,7 @@
       hint.textContent = "Réessaie une fois que c'est libre.";
       updateWakeLock(false);
     }
-    if (!isMine) closeQrFull();
+    if (!isMine || guestDisplayOver()) closeQrFull();
 
     refreshButtonState();
     tickCountdown();
@@ -1054,6 +1239,13 @@
       const remain = currentStatus.until - Date.now();
       countdownValue.textContent = fmtDuration(remain);
       if (remain <= 0) pollAndRender();
+      updateWatermark();
+      if (mode === "guest") {
+        const left = GUEST_SHOW_MS - (Date.now() - shownAt());
+        const shown = !qrWrap.classList.contains("hidden");
+        if (left <= 0 && shown) render(); // 2 minutes écoulées : on masque
+        else if (left > 0) qrTimer.textContent = `Se masque dans ${fmtDuration(left).slice(3)}`;
+      }
     }
     // Rafraîchit juste le texte du compte à rebours invité (sans re-sonder le
     // réseau) tant que cet onglet est visible.
@@ -1085,7 +1277,37 @@
   // Plein écran fait maison (calque blanc fixe sur tout l'écran, QR au max) :
   // fiable partout, y compris sur iPhone où l'API plein écran n'existe pas
   // pour une image. En plus, on demande au système de masquer ses barres.
+  // Filigrane autour du QR (jamais dessus, pour qu'il reste lisible) : le
+  // prénom de la personne qui l'affiche + date et heure à la seconde. Une
+  // capture d'écran qui circule montre donc qui l'a faite, et quand.
+  function updateWatermark() {
+    const who = (localSession && localSession.name) || myName || "";
+    const now = new Date();
+    const stamp = `${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()} · ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+    const top = `👤 ${who}`;
+    const bottom = `Affiché par ${who} · ${stamp}`;
+    qrMarkTop.textContent = top;
+    qrMarkBottom.textContent = bottom;
+    qrFullMarkTop.textContent = top;
+    qrFullMarkBottom.textContent = bottom;
+  }
+
+  // QR masqué dès que l'appli passe en arrière-plan (aperçu des applis
+  // récentes, changement d'appli) ; il revient dès qu'on revient dessus.
+  function setPrivacyHidden(on) {
+    document.body.classList.toggle("privacy-hidden", on);
+  }
+  function wirePrivacy() {
+    document.addEventListener("visibilitychange", () => setPrivacyHidden(document.hidden));
+    window.addEventListener("blur", () => setPrivacyHidden(true));
+    window.addEventListener("pagehide", () => setPrivacyHidden(true));
+    window.addEventListener("focus", () => setPrivacyHidden(false));
+    window.addEventListener("pageshow", () => setPrivacyHidden(false));
+    document.addEventListener("pointerdown", () => setPrivacyHidden(false), true);
+  }
+
   function openQrFull() {
+    updateWatermark();
     qrFullImage.src = qrDataUrl;
     qrFull.classList.remove("hidden");
     const root = document.documentElement;
@@ -1118,7 +1340,9 @@
       btnUse.disabled = true;
       return;
     }
-    if (mode === "guest") {
+    if (oneTime && oneTime.name) {
+      btnUse.disabled = false;
+    } else if (mode === "guest") {
       btnUse.disabled = !guestNameInput.value.trim();
     } else {
       btnUse.disabled = !myName;
@@ -1133,6 +1357,11 @@
   function wireMainActions() {
     btnUse.addEventListener("click", onUse);
     btnCancel.addEventListener("click", onCancel);
+    btnReshow.addEventListener("click", () => {
+      if (oneTime || !localSession) return; // jamais pour un lien à usage unique
+      saveSession({ ...localSession, shownAt: Date.now() });
+      render();
+    });
     btnRetry.addEventListener("click", () => {
       btnRetry.classList.add("hidden");
       pollAndRender();
@@ -1140,10 +1369,21 @@
   }
 
   async function onUse() {
-    const name = mode === "guest" ? guestNameInput.value.trim() : myName;
+    const name =
+      oneTime && oneTime.name ? oneTime.name : mode === "guest" ? guestNameInput.value.trim() : myName;
     if (!name) {
       showToast("Indique ton prénom d'abord.");
       return;
+    }
+    if (oneTime) {
+      if (onceRefusal()) {
+        render();
+        return;
+      }
+      const ok = await confirmDialog(
+        "Le QR code ne s'affichera qu'une seule fois, pendant 2 minutes. Tu es bien devant le lecteur de la salle ?"
+      );
+      if (!ok) return;
     }
     busy = true;
     btnUse.disabled = true;
@@ -1156,15 +1396,25 @@
         showToast(`Trop tard, ${fresh.name} vient de le prendre.`);
         return;
       }
+      if (oneTime) {
+        onceRemoteUsed = await NtfyClient.wasInviteUsed(topic, oneTime.inv);
+        if (onceRemoteUsed) {
+          render();
+          return;
+        }
+      }
       hint.textContent = "Publication de la notification…";
       const id = NtfyClient.randomId();
       const until = Date.now() + THREE_HOURS_MS;
-      const result = await NtfyClient.lock(topic, { id, name, until });
+      const result = await NtfyClient.lock(topic, { id, name, until, inv: oneTime ? oneTime.inv : undefined });
+      if (oneTime) markInviteUsed(oneTime.inv);
       // Dès que la 1ère annonce est partie, on considère que c'est verrouillé
       // chez nous aussi (même si la notif différée "libre" a échoué) : sinon
       // cet appareil montrerait "libre" alors que tous les autres le voient
       // "pris", et le bouton Annuler ne serait plus accessible pour corriger.
-      saveSession({ id, name, until });
+      const session = { id, name, until, shownAt: Date.now() };
+      if (oneTime) session.inv = oneTime.inv;
+      saveSession(session);
       currentStatus = { locked: true, name, until, id };
       render();
       if (result.scheduleFailed) {

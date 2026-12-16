@@ -1,4 +1,4 @@
-const CACHE_NAME = "badge-salle-v3";
+const CACHE_NAME = "badge-salle-v4";
 const APP_SHELL = [
   "./",
   "index.html",

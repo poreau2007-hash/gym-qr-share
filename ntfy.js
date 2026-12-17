@@ -7,6 +7,31 @@ const NtfyClient = (() => {
     return `${NTFY_BASE}/${encodeURIComponent(topic)}${path}`;
   }
 
+  // Envoi : ntfy.sh refuse les messages publiés directement depuis une page
+  // web d'un autre site. Les envois passent donc par le relais du
+  // propriétaire (Cloudflare Worker) quand il est configuré ; la lecture,
+  // elle, se fait toujours directement sur ntfy.sh.
+  let relayBase = null;
+  function setRelay(url) {
+    relayBase = url ? url.replace(/\/+$/, "") : null;
+  }
+  function getRelay() {
+    return relayBase;
+  }
+  function writeUrl(topic, path = "") {
+    return `${relayBase || NTFY_BASE}/${encodeURIComponent(topic)}${path}`;
+  }
+
+  // Erreur "réseau" lors d'un envoi : sans relais, c'est presque toujours le
+  // blocage de ntfy.sh (réponse 403 sans en-tête CORS, vue comme une panne).
+  function sendError(e) {
+    if (e && e.status) return e;
+    const err = new Error(relayBase ? "relay unreachable" : "ntfy.sh blocks browser publishing");
+    err.status = 0;
+    err.code = relayBase ? "relay_down" : "no_relay";
+    return err;
+  }
+
   // Les en-têtes HTTP du navigateur n'acceptent que de l'ISO-8859-1 : un titre
   // avec emoji ou accents doit être encodé au format RFC 2047 (ntfy sait le lire).
   function encodeHeaderValue(str) {
@@ -30,15 +55,21 @@ const NtfyClient = (() => {
     if (data) headers["Click"] = `${APP_URL}#ev=${encodeURIComponent(JSON.stringify(data))}`;
     if (delaySeconds) headers["Delay"] = `${Math.max(10, Math.round(delaySeconds))}s`;
     const path = sequenceId ? `/${encodeURIComponent(sequenceId)}` : "";
-    const res = await fetch(topicUrl(topic, path), {
-      method: "POST",
-      headers,
-      body: message ?? "",
-    });
+    let res;
+    try {
+      res = await fetch(writeUrl(topic, path), {
+        method: "POST",
+        headers,
+        body: message ?? "",
+      });
+    } catch (e) {
+      throw sendError(e);
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
       const err = new Error(`ntfy publish failed (${res.status}): ${text}`);
       err.status = res.status;
+      if (res.status === 403) err.code = relayBase ? "relay_refused" : "no_relay";
       throw err;
     }
     return res.json().catch(() => ({}));
@@ -47,7 +78,7 @@ const NtfyClient = (() => {
   // Annule un message programmé (pas encore délivré) identifié par sequenceId.
   async function cancelScheduled(topic, sequenceId) {
     try {
-      await fetch(topicUrl(topic, `/${encodeURIComponent(sequenceId)}`), {
+      await fetch(writeUrl(topic, `/${encodeURIComponent(sequenceId)}`), {
         method: "DELETE",
       });
     } catch (e) {
@@ -204,5 +235,5 @@ const NtfyClient = (() => {
     return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  return { getStatus, lock, cancel, getHistory, getPlanEvents, wasInviteUsed, publish, randomTopic, randomId };
+  return { getStatus, lock, cancel, getHistory, getPlanEvents, wasInviteUsed, publish, randomTopic, randomId, setRelay, getRelay };
 })();

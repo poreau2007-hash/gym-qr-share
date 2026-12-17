@@ -37,6 +37,12 @@
         <button id="btnRetry" class="btn btn--small btn--ghost hidden">Réessayer</button>
       </section>
 
+      <!-- Propriétaire : relais d'envoi pas encore configuré -->
+      <section id="relayWarning" class="card relay-warning hidden">
+        <p>⚠️ <strong>Action requise (une seule fois)</strong> : ntfy.sh bloque maintenant les envois depuis un site web. Sans ton relais, le badge ne peut ni être pris ni libéré.</p>
+        <button id="btnOpenRelay" class="btn btn--small" type="button">📡 Configurer le relais (5 min)</button>
+      </section>
+
       <!-- Lien à usage unique : explication / refus -->
       <section id="onceInfo" class="card once-card hidden">
         <p id="onceInfoText"></p>
@@ -231,6 +237,21 @@
       <div class="overlay__header">
         <h2>Réglages</h2>
         <button id="btnCloseSettings" class="icon-btn" aria-label="Fermer">✕</button>
+      </div>
+
+      <div id="relaySection" class="field relay-section">
+        <label>📡 Relais d'envoi <span id="relayBadge" class="relay-badge relay-badge--off">à configurer</span></label>
+        <p class="muted">ntfy.sh refuse maintenant les messages envoyés depuis un site web. Les envois (utiliser, annuler, planning, bannir) passent donc par ton propre petit relais gratuit chez Cloudflare. À faire une seule fois.</p>
+        <ol class="relay-steps">
+          <li>Crée un compte gratuit sur <strong>dash.cloudflare.com</strong>.</li>
+          <li>Menu <strong>Compute (Workers)</strong> → <strong>Workers &amp; Pages</strong> → <strong>Create</strong> → <strong>Start with Hello World!</strong> → nomme-le <code>basicfit-relais</code> → <strong>Deploy</strong>.</li>
+          <li><strong>Edit code</strong> : efface tout, colle le code copié ci-dessous, puis <strong>Deploy</strong>.</li>
+          <li>Copie l'adresse du Worker (<code>https://basicfit-relais.….workers.dev</code>) et colle-la ici, puis « Tester ».</li>
+        </ol>
+        <button id="btnCopyRelayCode" class="btn btn--small" type="button">📋 Copier le code du relais</button>
+        <input id="relayUrl" type="url" inputmode="url" placeholder="https://basicfit-relais.ton-nom.workers.dev" autocomplete="off" />
+        <button id="btnTestRelay" class="btn btn--primary" type="button">Enregistrer et tester</button>
+        <p id="relayStatus" class="muted"></p>
       </div>
 
       <div class="field">

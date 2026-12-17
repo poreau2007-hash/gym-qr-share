@@ -8,8 +8,20 @@ verrou de 3h après chaque utilisation.
 
 - **Hébergement** : fichiers statiques sur GitHub Pages (gratuit).
 - **Notifications** : [ntfy.sh](https://ntfy.sh), un service gratuit de
-  notifications push par sujet ("topic"), sans compte. L'app publie des
-  messages HTTP directement depuis le navigateur.
+  notifications push par sujet ("topic"), sans compte. L'app **lit**
+  l'historique directement sur ntfy.sh depuis le navigateur.
+- **Relais d'envoi (obligatoire depuis décembre 2026)** : ntfy.sh refuse
+  désormais les messages publiés depuis une page web d'un autre site
+  (anti-abus, voir « Publishing from a website » dans la doc ntfy). Les
+  envois passent donc par un petit **Cloudflare Worker gratuit** (aucune
+  machine à gérer) : `relay-template.js`. L'appli génère le code avec ton
+  canal déjà rempli (⚙️ Réglages → Relais d'envoi → « Copier le code du
+  relais »), tu le colles dans Cloudflare, puis tu colles l'adresse du
+  Worker dans l'appli et « Enregistrer et tester ». Le relais n'accepte que
+  ton canal et que ton appli. Son adresse est ajoutée aux nouveaux liens et
+  diffusée automatiquement aux anciens liens via le canal. Conseillé : un
+  jeton d'accès ntfy.sh (compte gratuit) en variable secrète `NTFY_TOKEN`
+  du Worker, pour avoir ton propre quota.
 - **"Libre dans 3h" programmé à l'avance** : quand quelqu'un utilise le
   badge, l'app envoie *immédiatement* une notification "X utilise le
   badge", et publie *en même temps* un deuxième message sur ntfy.sh avec un

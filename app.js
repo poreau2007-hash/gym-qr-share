@@ -20,7 +20,8 @@
     sharedName: "gymqr.sharedName", // invité : prénom fixé par son lien
     bannedIds: "gymqr.bannedIds", // identifiants bannis connus (relayés à chaque entrée)
     joined: "gymqr.joined", // invité : lien personnel déjà signalé comme activé
-    bansPublishedAt: "gymqr.bansPublishedAt",
+    bansPublishedAt: "gymqr.bansPublishedAt", // dernière diffusion des réglages partagés (bannis + relais)
+    relay: "gymqr.relay", // adresse du relais d'envoi (Cloudflare Worker)
   };
 
   const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
@@ -100,6 +101,14 @@
   const shareFor = el("shareFor");
   const peopleList = el("peopleList");
   const bannedCard = el("bannedCard");
+  const relaySection = el("relaySection");
+  const relayBadge = el("relayBadge");
+  const btnCopyRelayCode = el("btnCopyRelayCode");
+  const relayUrlInput = el("relayUrl");
+  const btnTestRelay = el("btnTestRelay");
+  const relayStatus = el("relayStatus");
+  const relayWarning = el("relayWarning");
+  const btnOpenRelay = el("btnOpenRelay");
 
   // Onglets
   const tabBar = el("tabBar");
@@ -269,10 +278,27 @@
     if (!qr || !ch) return null;
     const inv = params.get("inv");
     const n = (params.get("n") || "").slice(0, 30);
-    if (inv) return { qr, ch, inv, exp: Number(params.get("exp")) || 0, n };
+    const r = cleanRelayUrl(params.get("r") || "", false);
+    if (inv) return { qr, ch, inv, exp: Number(params.get("exp")) || 0, n, r };
     const g = params.get("g");
-    if (g) return { qr, ch, g, n };
-    return { qr, ch };
+    if (g) return { qr, ch, g, n, r };
+    return { qr, ch, r };
+  }
+
+  // Adresse de relais acceptable ? `strict` (pour une adresse reçue via le
+  // canal, que n'importe quel invité pourrait publier) : uniquement un
+  // Worker Cloudflare.
+  function cleanRelayUrl(raw, strict) {
+    const v = String(raw || "").trim().replace(/\/+$/, "");
+    if (!v) return null;
+    if (/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.workers\.dev$/i.test(v)) return v;
+    if (/^http:\/\/localhost:\d+$/.test(v)) return v; // tests en local
+    if (!strict && /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w.\/-]*)?$/i.test(v)) return v;
+    return null;
+  }
+  function useRelay(url, persist) {
+    NtfyClient.setRelay(url);
+    if (persist && url) localStorage.setItem(LS.relay, url);
   }
 
   function init() {
@@ -305,6 +331,7 @@
       mode = "guest";
       oneTime = { inv: shared.inv, exp: shared.exp, name: shared.n };
       fixedName = shared.n;
+      useRelay(shared.r || cleanRelayUrl(localStorage.getItem(LS.relay), false), false);
       sessionKey = LS.onceSession;
       localSession = loadSession();
       if (localSession && localSession.inv !== oneTime.inv) saveSession(null);
@@ -345,6 +372,7 @@
         // installation sur l'écran d'accueil (qui perd le lien d'origine).
         localStorage.setItem(LS.sharedTopic, topic);
         localStorage.setItem(LS.sharedImage, qrDataUrl);
+        if (shared.r) localStorage.setItem(LS.relay, shared.r);
         if (shared.g) {
           localStorage.setItem(LS.sharedGid, shared.g);
           localStorage.setItem(LS.sharedName, shared.n || "");
@@ -357,6 +385,7 @@
         }
       }
       btnSettings.classList.add("hidden");
+      useRelay(cleanRelayUrl(localStorage.getItem(LS.relay), false), false);
       myGid = localStorage.getItem(LS.sharedGid);
       fixedName = myGid ? localStorage.getItem(LS.sharedName) || "" : "";
       if (!fixedName) {
@@ -386,6 +415,7 @@
       updateNtfyLinks();
     } else {
       mode = "owner";
+      useRelay(cleanRelayUrl(localStorage.getItem(LS.relay), false), false);
       topic = localStorage.getItem(LS.topic);
       if (!topic) {
         topic = NtfyClient.randomTopic();
@@ -416,6 +446,7 @@
       wireOwnerSetup();
       wireSettings();
       wireOnceShare();
+      wireRelay();
       wireAccessTab();
       renderPeople();
     }
@@ -849,11 +880,7 @@
         refreshPlans();
       } catch (e) {
         console.error(e);
-        if (e.status === 429) {
-          showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui.", 5000);
-        } else {
-          showToast("Erreur réseau : réessaie.");
-        }
+        showToast(sendFailMessage(e), 6000);
       } finally {
         btnAddPlan.disabled = false;
       }
@@ -1017,6 +1044,7 @@
     if (qrDataUrl && myName) {
       ownerSetup.classList.add("hidden");
       mainPanel.classList.remove("hidden");
+      renderRelayState();
       pollAndRender();
     }
   }
@@ -1060,7 +1088,12 @@
       topicValue.textContent = topic;
       updateNtfyLinks();
       shareResult.classList.add("hidden");
-      showToast("Nouveau canal généré.");
+      if (NtfyClient.getRelay()) {
+        relayStatus.textContent = "⚠️ Nouveau canal : recopie le code du relais dans Cloudflare (Deploy), puis « Enregistrer et tester ».";
+        showToast("Nouveau canal généré. Mets à jour ton relais (Réglages → Relais d'envoi).", 6000);
+      } else {
+        showToast("Nouveau canal généré.");
+      }
       pollAndRender();
       loadHistory();
     });
@@ -1143,7 +1176,8 @@
     const exp = Date.now() + ONCE_LINK_TTL_MS;
     return (
       `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
-      `&inv=${encodeURIComponent(inv)}&exp=${exp}&n=${encodeURIComponent(friend)}`
+      `&inv=${encodeURIComponent(inv)}&exp=${exp}&n=${encodeURIComponent(friend)}` +
+      relayParam()
     );
   }
 
@@ -1151,8 +1185,101 @@
     const base = `${location.origin}${location.pathname}`;
     return (
       `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
-      `&g=${encodeURIComponent(gid)}&n=${encodeURIComponent(name)}`
+      `&g=${encodeURIComponent(gid)}&n=${encodeURIComponent(name)}` +
+      relayParam()
     );
+  }
+  function relayParam() {
+    const r = NtfyClient.getRelay();
+    return r ? `&r=${encodeURIComponent(r)}` : "";
+  }
+
+  // ---------- Relais d'envoi (propriétaire) ----------
+  async function relayCode() {
+    const res = await fetch("relay-template.js", { cache: "no-store" });
+    if (!res.ok) throw new Error("template");
+    const tpl = await res.text();
+    return tpl.replace("__TOPIC__", topic).replace("__ORIGIN__", location.origin);
+  }
+
+  function renderRelayState() {
+    const r = NtfyClient.getRelay();
+    relayBadge.textContent = r ? "actif" : "à configurer";
+    relayBadge.className = `relay-badge ${r ? "relay-badge--on" : "relay-badge--off"}`;
+    relayWarning.classList.toggle("hidden", !!r || mode !== "owner" || !qrDataUrl);
+    if (r && !relayUrlInput.value) relayUrlInput.value = r;
+  }
+
+  function openRelaySettings() {
+    settingsOverlay.classList.remove("hidden");
+    loadHistory();
+    relaySection.scrollIntoView({ block: "start" });
+  }
+
+  function wireRelay() {
+    renderRelayState();
+    btnOpenRelay.addEventListener("click", openRelaySettings);
+    btnCopyRelayCode.addEventListener("click", async () => {
+      try {
+        copyText(await relayCode(), "Code du relais copié (avec ton canal).");
+      } catch (e) {
+        showToast("Impossible de préparer le code : vérifie ta connexion.");
+      }
+    });
+    btnTestRelay.addEventListener("click", async () => {
+      const url = cleanRelayUrl(relayUrlInput.value, false);
+      if (!url) {
+        relayStatus.textContent = "❌ Adresse invalide. Elle ressemble à https://basicfit-relais.ton-nom.workers.dev";
+        return;
+      }
+      relayUrlInput.value = url;
+      btnTestRelay.disabled = true;
+      relayStatus.textContent = "Test en cours…";
+      const previous = NtfyClient.getRelay();
+      NtfyClient.setRelay(url);
+      try {
+        await NtfyClient.publish(topic, {
+          title: "📡 Relais configuré",
+          message: "Le relais d'envoi de l'appli fonctionne.",
+          data: { type: "cfg", relay: url, bans: loadBannedIds() },
+          priority: 1,
+        });
+        useRelay(url, true);
+        localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
+        relayStatus.textContent = "✅ Ça marche ! Les envois passent par ton relais. Les liens déjà envoyés le recevront automatiquement.";
+        renderRelayState();
+        if (!shareResult.classList.contains("hidden") && shareResult.dataset.gid) showPersonLink(shareResult.dataset.gid);
+      } catch (e) {
+        NtfyClient.setRelay(previous);
+        relayStatus.textContent = relayErrorText(e);
+      } finally {
+        btnTestRelay.disabled = false;
+      }
+    });
+  }
+
+  function relayErrorText(e) {
+    if (e.status === 404) return "❌ Le relais ne connaît pas ton canal : recopie le code du relais (bouton ci-dessus), colle-le dans Cloudflare et refais « Deploy ».";
+    if (e.status === 403) return "❌ Le relais refuse cette appli : recopie le code du relais et redéploie-le.";
+    if (e.status === 429) return "❌ Quota ntfy.sh atteint pour aujourd'hui. Réessaie demain.";
+    if (e.status) return `❌ Erreur ${e.status} du relais.`;
+    return "❌ Relais injoignable : vérifie l'adresse, et que tu as bien cliqué « Deploy » dans Cloudflare.";
+  }
+
+  // Message à afficher quand un envoi échoue.
+  function sendFailMessage(e) {
+    if (e && e.status === 429) return "Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie plus tard.";
+    if (e && e.code === "no_relay") {
+      return mode === "owner"
+        ? "ntfy.sh bloque l'envoi depuis un site : configure ton relais (⚙️ Réglages → Relais d'envoi)."
+        : "Envoi bloqué par ntfy.sh. Le propriétaire doit configurer son relais puis rouvrir son appli ; réessaie ensuite.";
+    }
+    if (e && (e.status === 403 || e.status === 404) && NtfyClient.getRelay()) {
+      return mode === "owner"
+        ? "Le relais refuse l'envoi : recopie son code dans Cloudflare (⚙️ Réglages → Relais d'envoi)."
+        : "Le relais du propriétaire refuse l'envoi : préviens-le.";
+    }
+    return "Erreur réseau : réessaie dans un instant.";
   }
 
   function showPersonLink(gid) {
@@ -1204,6 +1331,7 @@
     for (const ev of events) {
       if (ev.type === "ban" && ev.gid) banned.push(ev.gid);
       if (ev.type === "bans" && Array.isArray(ev.ids)) banned.push(...ev.ids);
+      if (ev.type === "cfg" && Array.isArray(ev.bans)) banned.push(...ev.bans);
       if (Array.isArray(ev.bans)) banned.push(...ev.bans);
     }
     addBannedIds(banned);
@@ -1235,8 +1363,15 @@
         if (!tabPanels.access.classList.contains("hidden")) renderPeople();
       }
       maybeRepublishBans();
-    } else if (myGid && !isBanned && loadBannedIds().includes(myGid)) {
-      applyBan();
+    } else {
+      // Invités : adresse du relais diffusée par le propriétaire (permet aux
+      // liens envoyés avant le relais de continuer à fonctionner).
+      let relay = null;
+      for (const ev of events) {
+        if (ev.type === "cfg" && ev.relay) relay = cleanRelayUrl(ev.relay, true) || relay;
+      }
+      if (relay && relay !== NtfyClient.getRelay()) useRelay(relay, !oneTime);
+      if (myGid && !isBanned && loadBannedIds().includes(myGid)) applyBan();
     }
   }
 
@@ -1244,14 +1379,15 @@
   // discrètement la liste des bannis quand elle n'a pas circulé depuis 9 h.
   function maybeRepublishBans() {
     const ids = loadBannedIds();
-    if (!ids.length) return;
+    const relay = NtfyClient.getRelay();
+    if (!relay) return; // sans relais, aucun envoi possible
     const last = Number(localStorage.getItem(LS.bansPublishedAt) || 0);
     if (Date.now() - last < BANS_REPUBLISH_MS) return;
     localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
     NtfyClient.publish(topic, {
       title: "🛡️ Accès mis à jour",
-      message: "Mise à jour automatique de la liste des accès. Rien à faire.",
-      data: { type: "bans", ids },
+      message: "Mise à jour automatique des réglages de l'appli. Rien à faire.",
+      data: { type: "cfg", relay, bans: ids },
       priority: 1,
     }).catch(() => localStorage.removeItem(LS.bansPublishedAt));
   }
@@ -1304,7 +1440,12 @@
       localStorage.removeItem(LS.bansPublishedAt);
       p.banned = Date.now();
       savePeople(people);
-      showToast("Banni sur ton appli, mais l'annonce n'est pas partie (réseau). Elle repartira automatiquement.", 5000);
+      showToast(
+        e.code === "no_relay"
+          ? "Banni sur ton appli, mais l'annonce ne peut pas partir sans relais : configure-le (⚙️ Réglages → Relais d'envoi)."
+          : "Banni sur ton appli, mais l'annonce n'est pas partie (réseau). Elle repartira automatiquement.",
+        6000
+      );
     }
     renderPeople();
   }
@@ -1717,11 +1858,7 @@
       }
     } catch (e) {
       console.error(e);
-      if (e.status === 429) {
-        showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie plus tard.", 5000);
-      } else {
-        showToast("Erreur réseau : réessaie dans un instant.");
-      }
+      showToast(sendFailMessage(e), 6000);
       render();
     } finally {
       busy = false;
@@ -1743,11 +1880,7 @@
       showToast("Annulé, c'est de nouveau libre.");
     } catch (e) {
       console.error(e);
-      if (e.status === 429) {
-        showToast("Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie dans quelques minutes.", 5000);
-      } else {
-        showToast("Erreur réseau : réessaie.");
-      }
+      showToast(sendFailMessage(e), 6000);
     } finally {
       busy = false;
       btnCancel.disabled = false;

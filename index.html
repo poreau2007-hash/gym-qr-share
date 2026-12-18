@@ -247,7 +247,6 @@
           <li>Menu <strong>Compute (Workers)</strong> → <strong>Workers &amp; Pages</strong> → <strong>Create</strong> → <strong>Start with Hello World!</strong> → nomme-le <code>basicfit-relais</code> → <strong>Deploy</strong>.</li>
           <li><strong>Edit code</strong> : efface tout, colle le code copié ci-dessous, puis <strong>Deploy</strong>.</li>
           <li>Copie l'adresse du Worker (<code>https://basicfit-relais.….workers.dev</code>) et colle-la ici, puis « Tester ».</li>
-          <li><strong>Conseillé (évite les blocages de quota)</strong> : crée un compte gratuit sur <strong>ntfy.sh</strong> → <strong>Account</strong> → <strong>Access tokens</strong> → crée un jeton (<code>tk_…</code>). Dans Cloudflare : ton Worker → <strong>Settings</strong> → <strong>Variables and Secrets</strong> → <strong>Add</strong> → type <strong>Secret</strong>, nom <code>NTFY_TOKEN</code>, valeur = le jeton → <strong>Deploy</strong>. Puis « Tester » : tu dois voir « 🔑 Jeton ntfy actif ».</li>
         </ol>
         <button id="btnCopyRelayCode" class="btn btn--small" type="button">📋 Copier le code du relais</button>
         <input id="relayUrl" type="url" inputmode="url" placeholder="https://basicfit-relais.ton-nom.workers.dev" autocomplete="off" />

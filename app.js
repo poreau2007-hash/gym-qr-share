@@ -1248,11 +1248,7 @@
         localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
         relayStatus.textContent =
           "✅ Ça marche ! Les envois passent par ton relais. Les liens déjà envoyés le recevront automatiquement." +
-          (res._relayToken === "oui"
-            ? " 🔑 Jeton ntfy actif : quota personnel, pas de blocage par les autres."
-            : res._relayToken === "non"
-              ? " ⚠️ Sans jeton ntfy : ajoute NTFY_TOKEN dans Cloudflare pour éviter les blocages de quota."
-              : " ⚠️ Ancien code de relais : recopie le code (bouton 📋) dans Cloudflare puis Deploy, pour vérifier le jeton.");
+          (res._relayToken === "oui" ? " 🔑 Jeton ntfy actif." : "");
         renderRelayState();
         if (!shareResult.classList.contains("hidden") && shareResult.dataset.gid) showPersonLink(shareResult.dataset.gid);
       } catch (e) {

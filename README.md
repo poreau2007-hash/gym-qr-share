@@ -19,9 +19,11 @@ verrou de 3h après chaque utilisation.
   relais »), tu le colles dans Cloudflare, puis tu colles l'adresse du
   Worker dans l'appli et « Enregistrer et tester ». Le relais n'accepte que
   ton canal et que ton appli. Son adresse est ajoutée aux nouveaux liens et
-  diffusée automatiquement aux anciens liens via le canal. Conseillé : un
-  jeton d'accès ntfy.sh (compte gratuit) en variable secrète `NTFY_TOKEN`
-  du Worker, pour avoir ton propre quota.
+  diffusée automatiquement aux anciens liens via le canal. Le quota ntfy.sh
+  (250 messages/jour) est compté par adresse IP, même avec un compte
+  gratuit (vérifié : un jeton gratuit reçoit aussi « daily message quota
+  reached ») ; seul un abonnement payant ntfy donne un quota personnel. Si
+  tu en prends un, mets le jeton en variable secrète `NTFY_TOKEN` du Worker.
 - **L'entrée ne dépend jamais du réseau** : quand on appuie sur « Utiliser
   le QR », le QR s'affiche tout de suite. Si la notification ne peut pas
   partir (quota, relais ou ntfy.sh en panne, pas de réseau), elle est

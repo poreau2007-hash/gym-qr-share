@@ -22,6 +22,12 @@ verrou de 3h après chaque utilisation.
   diffusée automatiquement aux anciens liens via le canal. Conseillé : un
   jeton d'accès ntfy.sh (compte gratuit) en variable secrète `NTFY_TOKEN`
   du Worker, pour avoir ton propre quota.
+- **L'entrée ne dépend jamais du réseau** : quand on appuie sur « Utiliser
+  le QR », le QR s'affiche tout de suite. Si la notification ne peut pas
+  partir (quota, relais ou ntfy.sh en panne, pas de réseau), elle est
+  renvoyée automatiquement dès que possible. Si l'état ne peut même pas
+  être vérifié, l'appli propose « Afficher quand même ». Une fois affiché,
+  le QR reste visible même si l'appli est relancée sans connexion.
 - **"Libre dans 3h" programmé à l'avance** : quand quelqu'un utilise le
   badge, l'app envoie *immédiatement* une notification "X utilise le
   badge", et publie *en même temps* un deuxième message sur ntfy.sh avec un

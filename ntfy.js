@@ -72,7 +72,10 @@ const NtfyClient = (() => {
       if (res.status === 403) err.code = relayBase ? "relay_refused" : "no_relay";
       throw err;
     }
-    return res.json().catch(() => ({}));
+    const json = await res.json().catch(() => ({}));
+    // Le relais indique s'il publie avec un jeton ntfy.sh (quota personnel).
+    json._relayToken = res.headers.get("X-Relay-Token");
+    return json;
   }
 
   // Annule un message programmé (pas encore délivré) identifié par sequenceId.

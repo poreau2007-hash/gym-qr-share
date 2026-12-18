@@ -1238,7 +1238,7 @@
       const previous = NtfyClient.getRelay();
       NtfyClient.setRelay(url);
       try {
-        await NtfyClient.publish(topic, {
+        const res = await NtfyClient.publish(topic, {
           title: "📡 Relais configuré",
           message: "Le relais d'envoi de l'appli fonctionne.",
           data: { type: "cfg", relay: url, bans: loadBannedIds() },
@@ -1246,7 +1246,13 @@
         });
         useRelay(url, true);
         localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
-        relayStatus.textContent = "✅ Ça marche ! Les envois passent par ton relais. Les liens déjà envoyés le recevront automatiquement.";
+        relayStatus.textContent =
+          "✅ Ça marche ! Les envois passent par ton relais. Les liens déjà envoyés le recevront automatiquement." +
+          (res._relayToken === "oui"
+            ? " 🔑 Jeton ntfy actif : quota personnel, pas de blocage par les autres."
+            : res._relayToken === "non"
+              ? " ⚠️ Sans jeton ntfy : ajoute NTFY_TOKEN dans Cloudflare pour éviter les blocages de quota."
+              : " ⚠️ Ancien code de relais : recopie le code (bouton 📋) dans Cloudflare puis Deploy, pour vérifier le jeton.");
         renderRelayState();
         if (!shareResult.classList.contains("hidden") && shareResult.dataset.gid) showPersonLink(shareResult.dataset.gid);
       } catch (e) {
@@ -1259,6 +1265,7 @@
   }
 
   function relayErrorText(e) {
+    if (e.status === 401) return "❌ ntfy.sh refuse le jeton d'accès : vérifie la variable NTFY_TOKEN dans Cloudflare (copie le jeton en entier, il commence par tk_).";
     if (e.status === 404) return "❌ Le relais ne connaît pas ton canal : recopie le code du relais (bouton ci-dessus), colle-le dans Cloudflare et refais « Deploy ».";
     if (e.status === 403) return "❌ Le relais refuse cette appli : recopie le code du relais et redéploie-le.";
     if (e.status === 429) return "❌ Quota ntfy.sh atteint pour aujourd'hui. Réessaie demain.";
@@ -1268,6 +1275,7 @@
 
   // Message à afficher quand un envoi échoue.
   function sendFailMessage(e) {
+    if (e && e.status === 401) return "Le jeton ntfy du relais est refusé : vérifie NTFY_TOKEN dans Cloudflare.";
     if (e && e.status === 429) return "Quota gratuit de notifications ntfy.sh atteint pour aujourd'hui. Réessaie plus tard.";
     if (e && e.code === "no_relay") {
       return mode === "owner"
@@ -1528,9 +1536,23 @@
     try {
       currentStatus = await NtfyClient.getStatus(topic);
       processAccessEvents(currentStatus.events);
+      if (localSession && localSession.pending && localSession.until > Date.now()) {
+        // Utilisation pas encore annoncée : on la garde affichée et on retente.
+        currentStatus = { locked: true, name: localSession.name, until: localSession.until, id: localSession.id };
+        render();
+        announcePendingLock(false);
+        return;
+      }
     } catch (e) {
       console.error(e);
       if (isBanned) return;
+      if (localSession && localSession.until > Date.now()) {
+        // Hors connexion mais j'utilise le badge : le QR reste affiché.
+        currentStatus = { locked: true, name: localSession.name, until: localSession.until, id: localSession.id };
+        render();
+        hint.textContent = "Hors connexion : le QR reste affiché.";
+        return;
+      }
       statusBanner.className = "status status--loading";
       const msg =
         e.status === 429
@@ -1628,7 +1650,10 @@
       countdownWrap.classList.remove("hidden");
       btnUse.classList.add("hidden");
       btnCancel.classList.remove("hidden");
-      hint.textContent = "Une erreur ? Tu peux annuler.";
+      hint.textContent =
+        localSession && localSession.pending
+          ? "⏳ Les autres ne sont pas encore prévenus : nouvel essai automatique."
+          : "Une erreur ? Tu peux annuler.";
       if (over) {
         qrHiddenNote.classList.remove("hidden");
         btnReshow.classList.toggle("hidden", !!oneTime);
@@ -1813,55 +1838,106 @@
     btnUse.disabled = true;
     hint.textContent = "Vérification…";
     try {
-      const fresh = await NtfyClient.getStatus(topic);
-      currentStatus = fresh;
-      processAccessEvents(fresh.events);
-      if (isBanned) return;
-      if (fresh.locked) {
-        render();
-        showToast(`Trop tard, ${fresh.name} vient de le prendre.`);
-        return;
-      }
-      if (oneTime) {
-        onceRemoteUsed = await NtfyClient.wasInviteUsed(topic, oneTime.inv);
-        if (onceRemoteUsed) {
+      // 1) Vérifier que personne ne l'a pris. Si la vérification est
+      // impossible (réseau, ntfy.sh en panne…), on ne bloque pas l'entrée :
+      // on prévient et on laisse choisir.
+      let checked = true;
+      try {
+        const fresh = await NtfyClient.getStatus(topic);
+        currentStatus = fresh;
+        processAccessEvents(fresh.events);
+        if (isBanned) return;
+        if (fresh.locked) {
           render();
+          showToast(`Trop tard, ${fresh.name} vient de le prendre.`);
+          return;
+        }
+        if (oneTime) {
+          onceRemoteUsed = await NtfyClient.wasInviteUsed(topic, oneTime.inv);
+          if (onceRemoteUsed) {
+            render();
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn("Vérification impossible", e);
+        checked = false;
+      }
+      if (!checked) {
+        busy = false;
+        const ok = await confirmDialog(
+          "Impossible de vérifier si le badge est libre (problème de connexion ou du service de notifications). Afficher quand même le QR code ?"
+        );
+        busy = true;
+        if (!ok) {
+          hint.textContent = "";
+          refreshButtonState();
           return;
         }
       }
-      hint.textContent = "Publication de la notification…";
+
+      // 2) Le QR s'affiche TOUT DE SUITE, avant même l'envoi de la
+      // notification : l'entrée ne dépend jamais du réseau.
       const id = NtfyClient.randomId();
       const until = Date.now() + THREE_HOURS_MS;
-      const result = await NtfyClient.lock(topic, {
-        id,
-        name,
-        until,
-        inv: oneTime ? oneTime.inv : undefined,
-        gid: myGid || undefined,
-        bans: loadBannedIds(),
-      });
-      if (mode === "owner" && loadBannedIds().length) localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
-      if (oneTime) markInviteUsed(oneTime.inv);
-      // Dès que la 1ère annonce est partie, on considère que c'est verrouillé
-      // chez nous aussi (même si la notif différée "libre" a échoué) : sinon
-      // cet appareil montrerait "libre" alors que tous les autres le voient
-      // "pris", et le bouton Annuler ne serait plus accessible pour corriger.
-      const session = { id, name, until, shownAt: Date.now() };
+      const session = { id, name, until, shownAt: Date.now(), pending: true };
       if (oneTime) session.inv = oneTime.inv;
+      if (myGid) session.gid = myGid;
+      if (oneTime) markInviteUsed(oneTime.inv);
       saveSession(session);
       currentStatus = { locked: true, name, until, id };
       render();
-      if (result.scheduleFailed) {
-        showToast("Verrouillé, mais la notification de fin n'a pas pu être programmée. Vérifie avant 3h, ou annule si besoin.", 6000);
-      } else {
-        showToast("C'est parti, libre dans 3h.");
-      }
-    } catch (e) {
-      console.error(e);
-      showToast(sendFailMessage(e), 6000);
-      render();
+
+      // 3) Prévenir les autres (avec nouvel essai automatique si ça échoue).
+      hint.textContent = "Envoi de la notification…";
+      const sent = await announcePendingLock(true);
+      if (sent === "ok") showToast("C'est parti, libre dans 3h.");
+      else if (sent === "noschedule")
+        showToast("C'est parti. La notification de fin n'a pas pu être programmée : pense à vérifier dans 3h.", 6000);
     } finally {
       busy = false;
+      refreshButtonState();
+    }
+  }
+
+  // Publie l'annonce d'une utilisation pas encore annoncée (session
+  // "pending"). Appelé juste après l'affichage du QR, puis à chaque
+  // vérification (toutes les 20 s, retour sur l'appli) tant que ça échoue.
+  let announcing = false;
+  async function announcePendingLock(first) {
+    const s = localSession;
+    if (!s || !s.pending || announcing) return "none";
+    if (s.until <= Date.now()) {
+      saveSession(null);
+      return "none";
+    }
+    announcing = true;
+    try {
+      const result = await NtfyClient.lock(topic, {
+        id: s.id,
+        name: s.name,
+        until: s.until,
+        inv: s.inv,
+        gid: s.gid,
+        bans: loadBannedIds(),
+      });
+      if (mode === "owner" && loadBannedIds().length) localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
+      if (localSession && localSession.id === s.id) {
+        const { pending, ...rest } = localSession;
+        saveSession(rest);
+      }
+      if (!first) showToast("✅ Les autres sont maintenant prévenus.");
+      render();
+      return result.scheduleFailed ? "noschedule" : "ok";
+    } catch (e) {
+      console.warn("Annonce non envoyée, nouvel essai plus tard", e);
+      if (first) {
+        showToast(`QR affiché ✅ mais les autres ne sont pas encore prévenus. Nouvel essai automatique. (${sendFailMessage(e)})`, 8000);
+      }
+      render();
+      return "failed";
+    } finally {
+      announcing = false;
     }
   }
 
@@ -1873,6 +1949,14 @@
     btnCancel.disabled = true;
     hint.textContent = "Annulation…";
     try {
+      if (localSession.pending) {
+        // Jamais annoncée aux autres : rien à leur dire.
+        saveSession(null);
+        currentStatus = { locked: false };
+        render();
+        showToast("Annulé.");
+        return;
+      }
       await NtfyClient.cancel(topic, localSession.id, localSession.name);
       saveSession(null);
       currentStatus = { locked: false };
@@ -1884,6 +1968,7 @@
     } finally {
       busy = false;
       btnCancel.disabled = false;
+      refreshButtonState();
     }
   }
 

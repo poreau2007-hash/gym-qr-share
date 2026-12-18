@@ -18,6 +18,7 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": FORWARDED_HEADERS.join(", "),
   "Access-Control-Max-Age": "86400",
+  "Access-Control-Expose-Headers": "X-Relay-Token",
   Vary: "Origin",
 };
 
@@ -58,7 +59,12 @@ export default {
     const res = await fetch(target, { method: request.method, headers, body });
     return new Response(await res.text(), {
       status: res.status,
-      headers: { ...CORS, "Content-Type": "application/json" },
+      headers: {
+        ...CORS,
+        "Content-Type": "application/json",
+        // Indique à l'appli si le jeton ntfy est bien utilisé (jamais sa valeur).
+        "X-Relay-Token": headers.Authorization ? "oui" : "non",
+      },
     });
   },
 };

@@ -1248,6 +1248,9 @@
         localStorage.setItem(LS.bansPublishedAt, String(Date.now()));
         relayStatus.textContent =
           "✅ Ça marche ! Les envois passent par ton relais. Les liens déjà envoyés le recevront automatiquement." +
+          (res._relayStore === "oui"
+            ? " 💾 Le relais garde l'historique : l'appli marche même si ntfy.sh est saturé."
+            : "") +
           (res._relayToken === "oui" ? " 🔑 Jeton ntfy actif." : "");
         renderRelayState();
         if (!shareResult.classList.contains("hidden") && shareResult.dataset.gid) showPersonLink(shareResult.dataset.gid);
@@ -1888,6 +1891,7 @@
       hint.textContent = "Envoi de la notification…";
       const sent = await announcePendingLock(true);
       if (sent === "ok") showToast("C'est parti, libre dans 3h.");
+      else if (sent === "noschedule" && NtfyClient.hasRelayStore()) showToast("C'est parti, libre dans 3h.");
       else if (sent === "noschedule")
         showToast("C'est parti. La notification de fin n'a pas pu être programmée : pense à vérifier dans 3h.", 6000);
     } finally {

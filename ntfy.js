@@ -13,7 +13,9 @@ const NtfyClient = (() => {
   // elle, se fait toujours directement sur ntfy.sh.
   let relayBase = null;
   function setRelay(url) {
-    relayBase = url ? url.replace(/\/+$/, "") : null;
+    const next = url ? url.replace(/\/+$/, "") : null;
+    if (next !== relayBase) relayStore = null;
+    relayBase = next;
   }
   function getRelay() {
     return relayBase;
@@ -75,6 +77,7 @@ const NtfyClient = (() => {
     const json = await res.json().catch(() => ({}));
     // Le relais indique s'il publie avec un jeton ntfy.sh (quota personnel).
     json._relayToken = res.headers.get("X-Relay-Token");
+    json._relayStore = res.headers.get("X-Relay-Store");
     return json;
   }
 
@@ -107,15 +110,37 @@ const NtfyClient = (() => {
 
   // Récupère l'historique récent du topic et renvoie les événements applicatifs
   // (nos objets JSON {type, id, name, until}), triés du plus ancien au plus récent.
-  async function fetchEvents(topic, lookbackHours = 6) {
-    const since = Math.floor(Date.now() / 1000) - lookbackHours * 3600;
+  // Lecture de l'historique : d'abord sur le relais (qui le garde lui-même
+  // dans Cloudflare, indépendamment du quota de ntfy.sh), sinon sur ntfy.sh.
+  let relayStore = null; // null = pas encore su, false = relais sans stockage
+  async function fetchHistoryText(topic, since) {
+    if (relayBase && relayStore !== false) {
+      try {
+        const res = await fetch(`${relayBase}/${encodeURIComponent(topic)}/json?since=${since}`);
+        if (res.ok && res.headers.get("X-Relay-Store") === "oui") {
+          relayStore = true;
+          return await res.text();
+        }
+        if (res.status === 405 || res.status === 501 || res.status === 404) relayStore = false; // ancien relais
+      } catch (e) {
+        // relais injoignable : on se rabat sur ntfy.sh
+      }
+    }
     const res = await fetch(topicUrl(topic, `/json?poll=1&since=${since}`));
     if (!res.ok) {
       const err = new Error(`ntfy poll failed (${res.status})`);
       err.status = res.status;
       throw err;
     }
-    const text = await res.text();
+    return res.text();
+  }
+  function hasRelayStore() {
+    return relayStore === true;
+  }
+
+  async function fetchEvents(topic, lookbackHours = 6) {
+    const since = Math.floor(Date.now() / 1000) - lookbackHours * 3600;
+    const text = await fetchHistoryText(topic, since);
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     const events = [];
     for (const line of lines) {
@@ -223,7 +248,8 @@ const NtfyClient = (() => {
   // cache gratuite de ntfy.sh (12h) : voir la mise en cache côté app.js pour
   // la persistance au-delà de cette fenêtre.
   async function getPlanEvents(topic, lookbackHours = 12) {
-    const events = await fetchEvents(topic, lookbackHours);
+    // Avec le stockage du relais, on peut relire 30 jours (ntfy.sh : 12 h).
+    const events = await fetchEvents(topic, relayStore === true ? 30 * 24 : lookbackHours);
     return events.filter((ev) => ev.type === "plan" || ev.type === "plan_cancel");
   }
 
@@ -238,5 +264,5 @@ const NtfyClient = (() => {
     return (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
 
-  return { getStatus, lock, cancel, getHistory, getPlanEvents, wasInviteUsed, publish, randomTopic, randomId, setRelay, getRelay };
+  return { getStatus, lock, cancel, getHistory, getPlanEvents, wasInviteUsed, publish, randomTopic, randomId, setRelay, getRelay, hasRelayStore };
 })();

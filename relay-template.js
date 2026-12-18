@@ -1,13 +1,17 @@
-// Relais d'envoi pour l'appli "Basic Fit" (badge salle) — Cloudflare Worker.
+// Relais pour l'appli "Basic Fit" (badge salle) — Cloudflare Worker.
 //
 // Pourquoi : ntfy.sh refuse désormais les messages envoyés directement
-// depuis une page web d'un autre site (anti-abus). La lecture reste
-// possible, mais l'envoi doit passer par un petit programme côté serveur :
-// ce relais. Il ne fait que transmettre à ntfy.sh, et uniquement vers TON
-// canal, et uniquement depuis TON appli.
+// depuis une page web d'un autre site (anti-abus), et son quota gratuit est
+// partagé par adresse IP. Ce relais :
+//   1. garde lui-même l'historique de l'appli (qui a le badge, planning,
+//      accès) dans un petit stockage Cloudflare KV (lié sous le nom STATE) :
+//      l'appli fonctionne même si ntfy.sh est saturé ;
+//   2. transmet en plus chaque message à ntfy.sh, pour les notifications
+//      sur les téléphones (au mieux).
+// Il n'accepte que TON canal, et que les requêtes venant de TON appli.
 //
 // Ce fichier est généré par l'appli (Réglages → Relais d'envoi) avec ton
-// canal déjà rempli : colle-le tel quel dans Cloudflare.
+// canal déjà rempli.
 
 const TOPIC = "__TOPIC__";
 const APP_ORIGIN = "__ORIGIN__";
@@ -15,29 +19,55 @@ const APP_ORIGIN = "__ORIGIN__";
 const FORWARDED_HEADERS = ["Content-Type", "Title", "Priority", "Click", "Delay"];
 const CORS = {
   "Access-Control-Allow-Origin": APP_ORIGIN,
-  "Access-Control-Allow-Methods": "POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": FORWARDED_HEADERS.join(", "),
   "Access-Control-Max-Age": "86400",
-  "Access-Control-Expose-Headers": "X-Relay-Token",
+  "Access-Control-Expose-Headers": "X-Relay-Token, X-Relay-Store, X-Ntfy-Status",
   Vary: "Origin",
 };
 
-function reply(status, body) {
-  return new Response(JSON.stringify(body), {
+const STORE_KEY = "events";
+const KEEP_SECONDS = 30 * 24 * 3600; // historique gardé 30 jours
+const KEEP_MAX = 400; // et au plus 400 événements
+
+function reply(status, body, extra = {}) {
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), {
     status,
-    headers: { ...CORS, "Content-Type": "application/json" },
+    headers: { ...CORS, "Content-Type": "application/json", ...extra },
   });
+}
+
+async function loadEvents(env) {
+  if (!env || !env.STATE) return null;
+  try {
+    return JSON.parse((await env.STATE.get(STORE_KEY)) || "[]");
+  } catch (e) {
+    return [];
+  }
 }
 
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (request.headers.get("Origin") !== APP_ORIGIN) return reply(403, { error: "origine refusée" });
-    if (request.method !== "POST" && request.method !== "DELETE") return reply(405, { error: "méthode refusée" });
 
-    // Chemins acceptés : /<canal> (publier) ou /<canal>/<id> (message programmé)
-    const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    // Chemins acceptés : /<canal> (publier), /<canal>/<id> (message
+    // programmé), /<canal>/json (lire l'historique)
+    const url = new URL(request.url);
+    const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (parts[0] !== TOPIC || parts.length > 2) return reply(404, { error: "canal inconnu" });
+
+    // ---- Lecture de l'historique (même format que ntfy.sh) ----
+    if (request.method === "GET") {
+      if (parts[1] !== "json") return reply(404, { error: "inconnu" });
+      const events = await loadEvents(env);
+      if (events === null) return reply(501, { error: "stockage STATE non configuré" });
+      const since = Number(url.searchParams.get("since")) || 0;
+      const lines = events.filter((e) => e.time >= since).map((e) => JSON.stringify(e));
+      return reply(200, lines.join("\n"), { "Content-Type": "application/x-ndjson; charset=utf-8", "X-Relay-Store": "oui" });
+    }
+
+    if (request.method !== "POST" && request.method !== "DELETE") return reply(405, { error: "méthode refusée" });
     if (parts[1] !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(parts[1])) return reply(400, { error: "id invalide" });
 
     const headers = {};
@@ -45,8 +75,8 @@ export default {
       const value = request.headers.get(name);
       if (value) headers[name] = value;
     }
-    // Facultatif mais conseillé : jeton d'accès ntfy.sh (variable secrète
-    // NTFY_TOKEN dans Cloudflare) pour avoir ton propre quota.
+    // Facultatif : jeton d'accès ntfy.sh d'un abonnement payant (variable
+    // secrète NTFY_TOKEN dans Cloudflare).
     if (env && env.NTFY_TOKEN) headers.Authorization = `Bearer ${env.NTFY_TOKEN}`;
 
     let body;
@@ -55,16 +85,46 @@ export default {
       if (body.length > 4096) return reply(413, { error: "message trop long" });
     }
 
+    // ---- 1) Enregistrement dans l'historique du relais ----
+    // Seulement les événements de l'appli (lien "Click" contenant #ev=),
+    // et pas les messages programmés (Delay) : ce ne sont que des rappels.
+    let stored = false;
+    const click = headers.Click || "";
+    if (request.method === "POST" && !headers.Delay && click.includes("#ev=") && env && env.STATE) {
+      const now = Math.floor(Date.now() / 1000);
+      const events = (await loadEvents(env)).filter((e) => e.time >= now - KEEP_SECONDS);
+      events.push({
+        id: crypto.randomUUID(),
+        time: now,
+        event: "message",
+        topic: TOPIC,
+        title: request.headers.get("Title") || undefined,
+        message: body,
+        click,
+      });
+      await env.STATE.put(STORE_KEY, JSON.stringify(events.slice(-KEEP_MAX)));
+      stored = true;
+    }
+
+    // ---- 2) Transmission à ntfy.sh (notifications sur les téléphones) ----
     const target = `https://ntfy.sh/${parts.map(encodeURIComponent).join("/")}`;
-    const res = await fetch(target, { method: request.method, headers, body });
-    return new Response(await res.text(), {
-      status: res.status,
-      headers: {
-        ...CORS,
-        "Content-Type": "application/json",
-        // Indique à l'appli si le jeton ntfy est bien utilisé (jamais sa valeur).
-        "X-Relay-Token": headers.Authorization ? "oui" : "non",
-      },
-    });
+    let status = 0;
+    let text = "{}";
+    try {
+      const res = await fetch(target, { method: request.method, headers, body });
+      status = res.status;
+      text = await res.text();
+    } catch (e) {
+      status = 0;
+    }
+    const extra = {
+      "X-Relay-Token": headers.Authorization ? "oui" : "non",
+      "X-Relay-Store": stored ? "oui" : "non",
+      "X-Ntfy-Status": String(status),
+    };
+    // Si l'événement est enregistré ici, l'appli fonctionne même si ntfy.sh
+    // a refusé (quota) : on répond OK, avec le statut ntfy pour information.
+    if (stored && !(status >= 200 && status < 300)) return reply(200, { stored: true, ntfy: status }, extra);
+    return reply(status || 502, text, extra);
   },
 };

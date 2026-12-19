@@ -13,7 +13,8 @@
 // Ce fichier est généré par l'appli (Réglages → Relais d'envoi) avec ton
 // canal déjà rempli.
 
-const TOPIC = "__TOPIC__";
+// Canaux acceptés (le tien ; un 2e peut s'ajouter après un changement de canal).
+const TOPICS = ["__TOPIC__"];
 const APP_ORIGIN = "__ORIGIN__";
 
 const FORWARDED_HEADERS = ["Content-Type", "Title", "Priority", "Click", "Delay"];
@@ -26,7 +27,7 @@ const CORS = {
   Vary: "Origin",
 };
 
-const STORE_KEY = "events";
+const storeKey = (topic) => `events:${topic}`;
 const KEEP_SECONDS = 30 * 24 * 3600; // historique gardé 30 jours
 const KEEP_MAX = 400; // et au plus 400 événements
 
@@ -37,10 +38,10 @@ function reply(status, body, extra = {}) {
   });
 }
 
-async function loadEvents(env) {
+async function loadEvents(env, topic) {
   if (!env || !env.STATE) return null;
   try {
-    return JSON.parse((await env.STATE.get(STORE_KEY)) || "[]");
+    return JSON.parse((await env.STATE.get(storeKey(topic))) || "[]");
   } catch (e) {
     return [];
   }
@@ -55,12 +56,13 @@ export default {
     // programmé), /<canal>/json (lire l'historique)
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-    if (parts[0] !== TOPIC || parts.length > 2) return reply(404, { error: "canal inconnu" });
+    if (!TOPICS.includes(parts[0]) || parts.length > 2) return reply(404, { error: "canal inconnu" });
+    const topic = parts[0];
 
     // ---- Lecture de l'historique (même format que ntfy.sh) ----
     if (request.method === "GET") {
       if (parts[1] !== "json") return reply(404, { error: "inconnu" });
-      const events = await loadEvents(env);
+      const events = await loadEvents(env, topic);
       if (events === null) return reply(501, { error: "stockage STATE non configuré" });
       const since = Number(url.searchParams.get("since")) || 0;
       const lines = events.filter((e) => e.time >= since).map((e) => JSON.stringify(e));
@@ -92,17 +94,17 @@ export default {
     const click = headers.Click || "";
     if (request.method === "POST" && !headers.Delay && click.includes("#ev=") && env && env.STATE) {
       const now = Math.floor(Date.now() / 1000);
-      const events = (await loadEvents(env)).filter((e) => e.time >= now - KEEP_SECONDS);
+      const events = (await loadEvents(env, topic)).filter((e) => e.time >= now - KEEP_SECONDS);
       events.push({
         id: crypto.randomUUID(),
         time: now,
         event: "message",
-        topic: TOPIC,
+        topic,
         title: request.headers.get("Title") || undefined,
         message: body,
         click,
       });
-      await env.STATE.put(STORE_KEY, JSON.stringify(events.slice(-KEEP_MAX)));
+      await env.STATE.put(storeKey(topic), JSON.stringify(events.slice(-KEEP_MAX)));
       stored = true;
     }
 

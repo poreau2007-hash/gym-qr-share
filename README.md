@@ -24,6 +24,11 @@ verrou de 3h après chaque utilisation.
   gratuit (vérifié : un jeton gratuit reçoit aussi « daily message quota
   reached ») ; seul un abonnement payant ntfy donne un quota personnel. Si
   tu en prends un, mets le jeton en variable secrète `NTFY_TOKEN` du Worker.
+- **Le relais garde l'historique** (qui a le badge, planning, accès) dans
+  un stockage Cloudflare KV gratuit, lié au Worker sous le nom `STATE`.
+  Ainsi l'appli ne dépend plus du quota de ntfy.sh, qui ne sert plus qu'aux
+  alertes sur les téléphones (au mieux). Sans cette liaison, le relais
+  fonctionne comme avant (historique lu sur ntfy.sh, 12 h).
 - **L'entrée ne dépend jamais du réseau** : quand on appuie sur « Utiliser
   le QR », le QR s'affiche tout de suite. Si la notification ne peut pas
   partir (quota, relais ou ntfy.sh en panne, pas de réseau), elle est

@@ -472,43 +472,142 @@
   }
 
   // ---------- Image: lecture + compression ----------
+  // ---- Image du QR : recadrée sur le code, en noir et blanc pur, et légère ----
+  // Une capture d'écran brute pèse très lourd une fois mise dans un lien
+  // (WhatsApp coupe les liens trop longs : le QR n'arrive alors pas). On
+  // recadre sur le QR quand le navigateur sait le repérer (Chrome Android),
+  // puis on passe en noir et blanc pur : un QR n'a que ces deux couleurs, ça
+  // pèse 10 fois moins et c'est même plus net à scanner.
+  function loadImageEl(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Image invalide"));
+      img.onload = () => resolve(img);
+      img.src = src;
+    });
+  }
+
+  async function detectQrBox(canvas) {
+    try {
+      if (!("BarcodeDetector" in window)) return null;
+      const found = await new window.BarcodeDetector({ formats: ["qr_code"] }).detect(canvas);
+      return found && found[0] && found[0].boundingBox ? found[0].boundingBox : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Seuil de Otsu sur un tableau de niveaux de gris (0-255).
+  function otsuThreshold(gray) {
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+    const total = gray.length;
+    let sum = 0;
+    for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, best = 0, threshold = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (!wB) continue;
+      const wF = total - wB;
+      if (!wF) break;
+      sumB += t * hist[t];
+      const between = wB * wF * (sumB / wB - (sum - sumB) / wF) ** 2;
+      if (between > best) {
+        best = between;
+        threshold = t;
+      }
+    }
+    return threshold;
+  }
+
+  // Passe le canvas en noir et blanc pur. Renvoie false (et n'y touche pas)
+  // si le résultat semble absurde (image presque toute noire ou blanche).
+  function binarizeCanvas(canvas) {
+    const ctx = canvas.getContext("2d");
+    const { width, height } = canvas;
+    const data = ctx.getImageData(0, 0, width, height);
+    const px = data.data;
+    const gray = new Uint8Array(width * height);
+    for (let i = 0, k = 0; i < px.length; i += 4, k++) gray[k] = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000;
+    const t = otsuThreshold(gray);
+    let dark = 0;
+    for (let k = 0; k < gray.length; k++) if (gray[k] <= t) dark++;
+    const ratio = dark / gray.length;
+    if (ratio < 0.08 || ratio > 0.75) return false;
+    for (let i = 0, k = 0; i < px.length; i += 4, k++) {
+      const v = gray[k] <= t ? 0 : 255;
+      px[i] = px[i + 1] = px[i + 2] = v;
+      px[i + 3] = 255;
+    }
+    ctx.putImageData(data, 0, 0);
+    return true;
+  }
+
+  async function renderQrImage(img, { maxDim, crop }) {
+    // 1) copie de travail (plafonnée) pour repérer le QR
+    const cap = 2000;
+    const k0 = Math.min(1, cap / Math.max(img.naturalWidth, img.naturalHeight));
+    const work = document.createElement("canvas");
+    work.width = Math.max(1, Math.round(img.naturalWidth * k0));
+    work.height = Math.max(1, Math.round(img.naturalHeight * k0));
+    const wctx = work.getContext("2d");
+    wctx.fillStyle = "#ffffff";
+    wctx.fillRect(0, 0, work.width, work.height);
+    wctx.drawImage(img, 0, 0, work.width, work.height);
+    let sx = 0, sy = 0, sw = work.width, sh = work.height;
+    if (crop) {
+      const box = await detectQrBox(work);
+      if (box && box.width > 40 && box.height > 40) {
+        const m = Math.max(box.width, box.height) * 0.12; // marge blanche autour du code
+        sx = Math.max(0, Math.floor(box.x - m));
+        sy = Math.max(0, Math.floor(box.y - m));
+        sw = Math.min(work.width - sx, Math.ceil(box.width + 2 * m));
+        sh = Math.min(work.height - sy, Math.ceil(box.height + 2 * m));
+      }
+    }
+    // 2) mise à l'échelle
+    const k = Math.min(1, maxDim / Math.max(sw, sh));
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(sw * k));
+    out.height = Math.max(1, Math.round(sh * k));
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(work, sx, sy, sw, sh, 0, 0, out.width, out.height);
+    binarizeCanvas(out);
+    return out.toDataURL("image/png");
+  }
+
   function readAndCompressImage(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(reader.error);
       reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("Image invalide"));
-        img.onload = () => {
-          // PNG (sans perte) et pas JPEG : un QR code est fait de blocs
-          // noir/blanc nets, et les artefacts JPEG peuvent le rendre
-          // illisible par le lecteur de la salle. On limite surtout la
-          // résolution pour garder une taille raisonnable (un QR se scanne
-          // très bien à cette taille).
-          const maxDim = 460;
-          let { width, height } = img;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL("image/png"));
-        };
-        img.src = reader.result;
+        loadImageEl(reader.result)
+          .then((img) => renderQrImage(img, { maxDim: 420, crop: true }))
+          .then(resolve, reject);
       };
       reader.readAsDataURL(file);
     });
+  }
+
+  // Version allégée pour les liens (QR déjà enregistré, parfois ancien et lourd).
+  let shareQrPromise = null;
+  function getShareQr() {
+    if (!shareQrPromise) {
+      shareQrPromise = (async () => {
+        if (!qrDataUrl || qrDataUrl.length < 15000) return qrDataUrl;
+        try {
+          const img = await loadImageEl(qrDataUrl);
+          const light = await renderQrImage(img, { maxDim: 380, crop: false });
+          return light.length < qrDataUrl.length ? light : qrDataUrl;
+        } catch (e) {
+          return qrDataUrl;
+        }
+      })();
+    }
+    return shareQrPromise;
   }
 
   function wireOwnerSetup() {
@@ -518,6 +617,7 @@
       try {
         const dataUrl = await readAndCompressImage(file);
         qrDataUrl = dataUrl;
+        shareQrPromise = null;
         localStorage.setItem(LS.image, dataUrl);
         settingsPreview.src = dataUrl;
         qrImage.src = dataUrl;
@@ -1063,6 +1163,7 @@
       try {
         const dataUrl = await readAndCompressImage(file);
         qrDataUrl = dataUrl;
+        shareQrPromise = null;
         localStorage.setItem(LS.image, dataUrl);
         settingsPreview.src = dataUrl;
         qrImage.src = dataUrl;
@@ -1142,7 +1243,7 @@
     const onceMessage = () =>
       `Voici un accès à la salle de sport, valable une seule fois (le QR s'affiche 2 minutes, ouvre-le seulement devant le lecteur). Il expire dans 24 h :\n${onceLink.value}`;
 
-    btnShareOnce.addEventListener("click", () => {
+    btnShareOnce.addEventListener("click", async () => {
       if (!qrDataUrl) {
         showToast("Enregistre d'abord ton QR code.");
         return;
@@ -1153,7 +1254,7 @@
         onceNameInput.focus();
         return;
       }
-      onceLink.value = buildOnceLink(friend);
+      onceLink.value = buildOnceLink(friend, await getShareQr());
       onceResult.classList.remove("hidden");
       btnOnceNative.classList.toggle("hidden", !navigator.share);
     });
@@ -1170,21 +1271,21 @@
     });
   }
 
-  function buildOnceLink(friend) {
+  function buildOnceLink(friend, qr) {
     const base = `${location.origin}${location.pathname}`;
     const inv = NtfyClient.randomId();
     const exp = Date.now() + ONCE_LINK_TTL_MS;
     return (
-      `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
+      `${base}#qr=${encodeURIComponent(qr)}&ch=${encodeURIComponent(topic)}` +
       `&inv=${encodeURIComponent(inv)}&exp=${exp}&n=${encodeURIComponent(friend)}` +
       relayParam()
     );
   }
 
-  function buildShareLink(gid, name) {
+  function buildShareLink(gid, name, qr) {
     const base = `${location.origin}${location.pathname}`;
     return (
-      `${base}#qr=${encodeURIComponent(qrDataUrl)}&ch=${encodeURIComponent(topic)}` +
+      `${base}#qr=${encodeURIComponent(qr)}&ch=${encodeURIComponent(topic)}` +
       `&g=${encodeURIComponent(gid)}&n=${encodeURIComponent(name)}` +
       relayParam()
     );
@@ -1289,18 +1390,18 @@
     return "Erreur réseau : réessaie dans un instant.";
   }
 
-  function showPersonLink(gid) {
+  async function showPersonLink(gid) {
     const p = loadPeople()[gid];
     if (!p) return;
-    const link = buildShareLink(gid, p.name);
+    const link = buildShareLink(gid, p.name, await getShareQr());
     shareLink.value = link;
     shareResult.dataset.gid = gid;
     shareFor.textContent = `Lien personnel de ${p.name} (à n'envoyer qu'à cette personne) :`;
     shareResult.classList.remove("hidden");
     btnNativeShare.classList.toggle("hidden", !navigator.share);
     shareResult.scrollIntoView({ block: "nearest" });
-    if (link.length > 45000) {
-      showToast("Attention : le lien est très long (capture trop complexe). Recadre la capture sur juste le QR code et recommence.", 6000);
+    if (link.length > 20000) {
+      showToast("Attention : le lien est trop long, WhatsApp risque de le couper. Recadre ta capture sur juste le QR code et réimporte-la (⚙️ Réglages → Changer la photo).", 8000);
     }
   }
 
